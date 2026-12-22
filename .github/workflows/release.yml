@@ -53,6 +53,23 @@ jobs:
       - name: Build portable executable
         run: npm run build
 
+      - name: Build custom installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path dist/win-unpacked/Portway.exe)) {
+            throw 'dist/win-unpacked/Portway.exe missing — app build did not produce the unpacked app.'
+          }
+          Compress-Archive -Path dist/win-unpacked/* -DestinationPath payload.zip -Force
+          ./installer/build.ps1 -Version $env:VERSION -PayloadZip payload.zip -Output "Portway-Setup-$env:VERSION.exe"
+          $setup = Get-Item "Portway-Setup-$env:VERSION.exe"
+          if ($setup.Length -lt 50MB) {
+            throw "Setup exe suspiciously small: $($setup.Length) bytes"
+          }
+          Write-Host "Setup: $($setup.Name) $([Math]::Round($setup.Length / 1MB, 1)) MB"
+
       - name: Package portable ZIP and checksums
         shell: bash
         env:
@@ -60,9 +77,11 @@ jobs:
         run: |
           set -euo pipefail
           ZIP="Portway-$VERSION-portable.zip"
+          SETUP="Portway-Setup-$VERSION.exe"
 
           test -f dist/Portway.exe
           test -d dist/win-unpacked
+          test -f "$SETUP"
 
           rm -rf staging "$ZIP" Portway.exe SHA256SUMS.txt
           mkdir -p staging
@@ -70,9 +89,9 @@ jobs:
           7z a -tzip "$ZIP" ./staging/Portway
           cp dist/Portway.exe ./Portway.exe
 
-          sha256sum Portway.exe "$ZIP" > SHA256SUMS.txt
+          sha256sum "$SETUP" Portway.exe "$ZIP" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          ls -lh Portway.exe "$ZIP" SHA256SUMS.txt
+          ls -lh "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt
 
       - name: Create or update GitHub release
         shell: bash
@@ -83,18 +102,19 @@ jobs:
           set -euo pipefail
           TAG="v$VERSION"
           ZIP="Portway-$VERSION-portable.zip"
+          SETUP="Portway-Setup-$VERSION.exe"
 
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists — replacing its assets."
-            gh release upload "$TAG" Portway.exe "$ZIP" SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt --clobber
           elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             # The tag already exists; attach the release to it.
-            gh release create "$TAG" Portway.exe "$ZIP" SHA256SUMS.txt \
+            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt \
               --title "Portway $TAG" \
               --notes-file .github/release-notes.md
           else
             # Manual run: create the tag at the checked-out commit.
-            gh release create "$TAG" Portway.exe "$ZIP" SHA256SUMS.txt \
+            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt \
               --title "Portway $TAG" \
               --notes-file .github/release-notes.md \
               --target "$GITHUB_SHA"
