@@ -150,8 +150,6 @@ instead.
   locally and restored on launch.
 - **Tray + close warning** — Portway warns before closing while tunnels
   are live, and can sit in the system tray.
-- **In-app update check** — new versions from GitHub Releases are offered
-  inside the app.
 - **Clean shutdown** — stopping a project or quitting Portway terminates
   the tunnel and child processes.
 
