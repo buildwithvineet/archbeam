@@ -167,6 +167,7 @@ function killPidTree(pid) {
 }
 
 function parseEnv(envText) {
+  if (envText && typeof envText === 'object') return { ...envText };
   const out = {};
   for (const line of String(envText || '').split(/\r?\n/)) {
     const t = line.trim();
@@ -708,7 +709,7 @@ function normalizeServices(services) {
     name: (s.name || `Service ${idx + 1}`).trim(),
     command: (s.command || 'npm run dev').trim(),
     cwd: (s.cwd || '').trim(),
-    env: typeof s.env === 'string' ? s.env : ''
+    env: typeof s.env === 'string' ? s.env : (s.env && typeof s.env === 'object' ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join('\n') : '')
   }));
 }
 
