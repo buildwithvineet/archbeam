@@ -484,3 +484,4 @@ details strong { color: var(--text); }
   .steps, .about-grid { grid-template-columns: 1fr; }
   .gallery { grid-template-columns: 1fr; }
 }
+.section-alt > h2 { margin-left: auto; margin-right: auto; }
