@@ -162,4 +162,4 @@ portway/
 
 ## License
 
-[ISC](LICENSE) © Vineet Singh
+[MIT](LICENSE) © Vineet Singh
