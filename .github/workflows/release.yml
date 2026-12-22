@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build portable executable
+        run: npm run build
+
+      - name: Package portable ZIP and checksums
+        shell: bash
+        run: |
+          mkdir -p staging
+          cp -r dist/win-unpacked staging/Portway
+          7z a -tzip Portway-1.0.0-portable.zip ./staging/Portway
+          cp dist/Portway.exe ./Portway.exe
+          sha256sum Portway.exe Portway-1.0.0-portable.zip > SHA256SUMS.txt
+          ls -lh Portway.exe Portway-1.0.0-portable.zip SHA256SUMS.txt
+
+      - name: Create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 > /dev/null 2>&1; then
+            gh release upload v1.0.0 Portway.exe Portway-1.0.0-portable.zip SHA256SUMS.txt --clobber
+          else
+            gh release create v1.0.0 Portway.exe Portway-1.0.0-portable.zip SHA256SUMS.txt \
+              --title "Portway v1.0.0" \
+              --notes-file .github/release-notes.md \
+              --target main
+          fi
