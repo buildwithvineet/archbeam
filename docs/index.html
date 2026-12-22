@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portway — Run local projects, share them instantly</title>
+  <meta name="description" content="Portway is a free Windows app that runs your local projects and shares them with a public Cloudflare quick-tunnel link in one click. No deployment, no port forwarding, no Cloudflare account.">
+  <meta property="og:title" content="Portway — Run local projects, share them instantly">
+  <meta property="og:description" content="Point Portway at a project folder, hit Run, and get a public trycloudflare.com link to share. Free and open source for Windows.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://buildwithvineet.github.io/portway/">
+  <meta property="og:image" content="https://buildwithvineet.github.io/portway/assets/screenshot-main.png">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="#top" aria-label="Portway home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+      </span>
+      Portway
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#download">Download</a>
+      <a href="#about">About</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary btn-small" href="https://github.com/buildwithvineet/portway/releases/download/v1.0.0/Portway.exe">Download for Windows</a>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Free &amp; open source · Windows</p>
+        <h1>Run local projects.<br>Share them <span class="accent">instantly</span>.</h1>
+        <p class="lede">
+          Portway is a desktop app that starts your project and gives you a public
+          Cloudflare tunnel link in one click — so anyone can open your
+          work-in-progress from anywhere. No deployment, no port forwarding,
+          no Cloudflare account.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-large" href="https://github.com/buildwithvineet/portway/releases/download/v1.0.0/Portway.exe">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            Download Portway.exe
+          </a>
+          <a class="btn btn-ghost btn-large" href="https://github.com/buildwithvineet/portway" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <p class="hero-note">v1.0.0 · Portable, no installation · Windows 10/11 (64-bit) · Requires <a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/" target="_blank" rel="noopener">cloudflared</a></p>
+        <div class="hero-flow" aria-label="How a tunnel link is created">
+          <code>localhost:3000</code>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <code class="flow-url">https://calm-river-4821.trycloudflare.com</code>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <img src="assets/screenshot-main.png" alt="Portway running a Next.js project with an active Cloudflare tunnel link" width="1320" height="832">
+        <figcaption>A project running in Portway with its public tunnel link ready to share.</figcaption>
+      </figure>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <h2>Everything you need to demo local work</h2>
+      <p class="section-lede">Portway handles the boring parts — detecting how your project runs, starting it, tunnelling it, and cleaning up after.</p>
+      <div class="feature-grid">
+        <article class="card">
+          <h3>Automatic project detection</h3>
+          <p>Pick a folder and Portway figures out your stack, package manager, start command, and port. Next.js, Vite, Astro, Django, FastAPI, Flask, static HTML, and more.</p>
+        </article>
+        <article class="card">
+          <h3>One-click Cloudflare tunnels</h3>
+          <p>Create a public <code>trycloudflare.com</code> link for any project, copy it, or share it straight to WhatsApp and Telegram.</p>
+        </article>
+        <article class="card">
+          <h3>Multi-service projects</h3>
+          <p>Frontend + backend, client + server, web + api — monorepo layouts are detected and run together, each with its own command and folder.</p>
+        </article>
+        <article class="card">
+          <h3>Quick tunnels for any port</h3>
+          <p>Already have something running? Type a port like <code>5173</code> or a localhost URL and tunnel it instantly, no project setup needed.</p>
+        </article>
+        <article class="card">
+          <h3>Active port scanner</h3>
+          <p>See what's already listening on your machine — process name and port — and share any of it in one click.</p>
+        </article>
+        <article class="card">
+          <h3>Live logs, clean shutdown</h3>
+          <p>Timestamped output from your services and cloudflared in one place. Stopping a project terminates its tunnel and processes cleanly.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section id="how" class="section section-alt">
+      <h2>How it works</h2>
+      <div class="steps">
+        <ol class="step-list">
+          <li>
+            <span class="step-num">1</span>
+            <div>
+              <h3>Pick your project folder</h3>
+              <p>Portway inspects the folder and pre-fills the stack, port, and run command. Tweak anything, add extra commands for multi-service setups, then hit <strong>Save &amp; run</strong>.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <div>
+              <h3>Your project starts</h3>
+              <p>Portway runs your normal start command — <code>npm run dev</code>, <code>python manage.py runserver</code>, whatever fits — and streams the output into its log viewer.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <div>
+              <h3>Create the tunnel</h3>
+              <p>One click launches <code>cloudflared tunnel --url http://localhost:&lt;port&gt;</code> using the cloudflared installed on your PC, and Portway captures the public URL it registers.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">4</span>
+            <div>
+              <h3>Share the link</h3>
+              <p>Send the <code>trycloudflare.com</code> link to anyone — a client, a teammate, your phone. It stays live until you stop the tunnel or close Portway.</p>
+            </div>
+          </li>
+        </ol>
+        <figure class="steps-shot">
+          <img src="assets/screenshot-configure.png" alt="Configuring a project in Portway: folder, stack, tunnel port and run commands" width="1320" height="832" loading="lazy">
+          <figcaption>Configuring a project — stack, port, and commands are detected for you.</figcaption>
+        </figure>
+      </div>
+
+      <div class="stacks">
+        <h3>Auto-detected stacks</h3>
+        <ul class="chips">
+          <li>Next.js</li><li>Vite</li><li>Astro</li><li>Remix</li><li>Nuxt</li>
+          <li>Docusaurus</li><li>Express</li><li>Create React App</li><li>Django</li>
+          <li>FastAPI</li><li>Flask</li><li>Python</li><li>Static HTML</li>
+        </ul>
+        <p class="stacks-note">Anything else still works — set the command and port yourself, or pick a script file (<code>.py</code>, <code>.js</code>, <code>.ts</code>, <code>.ps1</code>) and Portway suggests the right command.</p>
+      </div>
+    </section>
+
+    <!-- Screenshots -->
+    <section id="screenshots" class="section">
+      <h2>Screenshots</h2>
+      <div class="gallery">
+        <figure>
+          <img src="assets/screenshot-main.png" alt="Portway main window with projects, active ports and a connected tunnel" width="1320" height="832" loading="lazy">
+          <figcaption>Projects, active ports, quick tunnels, and live logs in one window.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screenshot-configure.png" alt="Portway project configuration dialog" width="1320" height="832" loading="lazy">
+          <figcaption>Project configuration with multiple run commands.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screenshot-dark.png" alt="Portway in dark mode" width="1320" height="832" loading="lazy">
+          <figcaption>Dark mode for late-night demos.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screenshot-empty.png" alt="Portway first-run screen" width="1320" height="832" loading="lazy">
+          <figcaption>First run — pick a folder and you're off.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section id="download" class="section section-alt">
+      <h2>Download</h2>
+      <p class="section-lede">Portway v1.0.0 for Windows. Both builds are portable — no installer, no admin rights.</p>
+      <div class="download-grid">
+        <article class="card download-card">
+          <h3>Portway.exe</h3>
+          <p class="download-meta">Single-file portable · 90.4 MB</p>
+          <p>Download and run. Everything is packed into one executable.</p>
+          <a class="btn btn-primary" href="https://github.com/buildwithvineet/portway/releases/download/v1.0.0/Portway.exe">Download .exe</a>
+        </article>
+        <article class="card download-card">
+          <h3>Portable ZIP</h3>
+          <p class="download-meta">Portway-1.0.0-portable.zip · 128 MB</p>
+          <p>Extract anywhere and run <code>Portway.exe</code> inside the folder.</p>
+          <a class="btn btn-primary" href="https://github.com/buildwithvineet/portway/releases/download/v1.0.0/Portway-1.0.0-portable.zip">Download .zip</a>
+        </article>
+        <article class="card download-card">
+          <h3>Checksums</h3>
+          <p class="download-meta">SHA256SUMS.txt</p>
+          <p>Verify your download matches the published build.</p>
+          <a class="btn btn-ghost" href="https://github.com/buildwithvineet/portway/releases/download/v1.0.0/SHA256SUMS.txt">Get checksums</a>
+        </article>
+      </div>
+      <div class="requirements">
+        <h3>Before you run it</h3>
+        <ul>
+          <li><strong>Windows 10/11 (64-bit).</strong></li>
+          <li><strong>cloudflared installed.</strong> Portway drives your local copy. The easiest install:
+            <code class="cmd">winget install --id Cloudflare.cloudflared</code>
+          </li>
+          <li><strong>Your project's runtime</strong> (Node.js, Python, …) — Portway runs your normal start command.</li>
+          <li>Portway isn't code-signed yet, so Windows SmartScreen may warn on first run — choose <strong>More info → Run anyway</strong>.</li>
+        </ul>
+        <p>All versions and release notes are on the <a href="https://github.com/buildwithvineet/portway/releases" target="_blank" rel="noopener">GitHub Releases page</a>.</p>
+      </div>
+    </section>
+
+    <!-- About -->
+    <section id="about" class="section">
+      <h2>About Portway</h2>
+      <div class="about-grid">
+        <div>
+          <p>
+            Sharing a local project usually means deploying it somewhere, wrestling with
+            port forwarding, or reading out a LAN IP that only works on your Wi-Fi.
+            Cloudflare quick tunnels solve the sharing part, but juggling terminals,
+            ports, and tunnel commands for every project gets old fast.
+          </p>
+          <p>
+            Portway wraps that whole loop into one small desktop app: it remembers your
+            projects, knows how each one runs, starts them, tunnels them, and shows you
+            a link you can send to anyone. It was built by
+            <a href="https://github.com/buildwithvineet" target="_blank" rel="noopener">Vineet Singh</a>
+            and is free and open source under the ISC license.
+          </p>
+        </div>
+        <div class="card about-card">
+          <h3>Under the hood</h3>
+          <ul>
+            <li>Built with <strong>Electron</strong> — main process manages projects, processes, and tunnels</li>
+            <li>Uses your installed <strong>cloudflared</strong> for quick tunnels — no account or credentials bundled</li>
+            <li>Project list saved locally on your PC, nothing leaves your machine except the tunnel you create</li>
+            <li>Releases are built automatically by <strong>GitHub Actions</strong> from the public source</li>
+          </ul>
+          <a class="btn btn-ghost" href="https://github.com/buildwithvineet/portway" target="_blank" rel="noopener">Browse the source</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section section-alt">
+      <h2>FAQ</h2>
+      <div class="faq-list">
+        <details>
+          <summary>Do I need a Cloudflare account?</summary>
+          <p>No. Portway uses Cloudflare <em>quick tunnels</em>, which are free and account-less. You only need the <code>cloudflared</code> program installed on your PC.</p>
+        </details>
+        <details>
+          <summary>How long does my tunnel link work?</summary>
+          <p>Until you stop the tunnel, stop the project, or close Portway. The URL is random each time — quick tunnels are meant for demos and testing, not permanent hosting.</p>
+        </details>
+        <details>
+          <summary>Is it safe to share the link?</summary>
+          <p>Anyone with the link can reach your local app while the tunnel is up, so only share it with people you trust, and stop the tunnel when you're done. Portway itself sends nothing anywhere except through the tunnel you create.</p>
+        </details>
+        <details>
+          <summary>Why does Windows warn me when I run it?</summary>
+          <p>Portway isn't code-signed yet, so SmartScreen flags it as an unknown publisher. Choose <strong>More info → Run anyway</strong>. You can verify the download against the published SHA-256 checksums, and the full source is public on GitHub.</p>
+        </details>
+        <details>
+          <summary>Which projects does it work with?</summary>
+          <p>Anything that runs on a local port. Common stacks (Next.js, Vite, Django, FastAPI, Flask, static sites, and more) are auto-detected; for everything else you can set the run command and port manually.</p>
+        </details>
+        <details>
+          <summary>Does it work on Mac or Linux?</summary>
+          <p>The current release is Windows-only — the port scanner and process handling are built for Windows. The source is open if you'd like to help port it.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p><strong>Portway</strong> — run local projects, share them instantly.</p>
+    <p>
+      <a href="https://github.com/buildwithvineet/portway" target="_blank" rel="noopener">GitHub</a> ·
+      <a href="https://github.com/buildwithvineet/portway/releases" target="_blank" rel="noopener">Releases</a> ·
+      <a href="https://github.com/buildwithvineet/portway/issues" target="_blank" rel="noopener">Report an issue</a>
+    </p>
+    <p class="footer-note">ISC License © Vineet Singh. Portway is not affiliated with Cloudflare. Cloudflare and cloudflared are trademarks of Cloudflare, Inc.</p>
+  </footer>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-label="Screenshot preview">
+    <button class="lightbox-close" id="lightbox-close" aria-label="Close preview">×</button>
+    <img id="lightbox-img" src="" alt="">
+  </div>
+  <script src="script.js"></script>
+</body>
+</html>
