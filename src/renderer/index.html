@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.tailwindcss.com 'unsafe-inline' 'unsafe-eval';">
+  <title>Portway — Local Project Runner &amp; Cloudflare Tunnel</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'light-primary': '#006763',
+            'light-on-primary': '#FFFFFF',
+            'light-primary-container': '#00837D',
+            'light-on-primary-container': '#F3FFFD',
+            'light-secondary': '#37608F',
+            'light-on-secondary': '#FFFFFF',
+            'light-secondary-container': '#A1C9FE',
+            'light-on-secondary-container': '#2A5483',
+            'light-tertiary': '#914724',
+            'light-on-tertiary': '#FFFFFF',
+            'light-tertiary-container': '#AF5F3A',
+            'light-on-tertiary-container': '#FFFBFF',
+            'light-error': '#BA1A1A',
+            'light-on-error': '#FFFFFF',
+            'light-error-container': '#FFDAD6',
+            'light-on-error-container': '#93000A',
+            'light-background': '#F6FAF9',
+            'light-on-background': '#171D1C',
+            'light-surface': '#F6FAF9',
+            'light-surface-dim': '#D6DBDA',
+            'light-surface-bright': '#F6FAF9',
+            'light-surface-container-lowest': '#FFFFFF',
+            'light-surface-container-low': '#F0F5F3',
+            'light-surface-container': '#EAEFED',
+            'light-surface-container-high': '#E4E9E8',
+            'light-surface-container-highest': '#DFE3E2',
+            'light-on-surface': '#171D1C',
+            'light-surface-variant': '#D8E5E3',
+            'light-on-surface-variant': '#3D4948',
+            'light-outline': '#6D7A78',
+            'light-outline-variant': '#BCC9C7',
+            'light-inverse-surface': '#2C3131',
+            'light-inverse-on-surface': '#EDF2F0',
+            'light-inverse-primary': '#6CD8D1',
+            'dark-primary': '#6CD8D1',
+            'dark-on-primary': '#003734',
+            'dark-primary-container': '#29A19A',
+            'dark-on-primary-container': '#001C1A',
+            'dark-secondary': '#A1C9FE',
+            'dark-on-secondary': '#00325A',
+            'dark-secondary-container': '#1B4876',
+            'dark-on-secondary-container': '#90B8EC',
+            'dark-tertiary': '#FFB596',
+            'dark-on-tertiary': '#581E00',
+            'dark-tertiary-container': '#D17A53',
+            'dark-on-tertiary-container': '#310D00',
+            'dark-error': '#FFB4AB',
+            'dark-on-error': '#690005',
+            'dark-error-container': '#93000A',
+            'dark-on-error-container': '#FFDAD6',
+            'dark-background': '#0F1414',
+            'dark-on-background': '#DFE3E2',
+            'dark-surface': '#0F1414',
+            'dark-surface-dim': '#0F1414',
+            'dark-surface-bright': '#353A39',
+            'dark-surface-container-lowest': '#0A0F0F',
+            'dark-surface-container-low': '#171D1C',
+            'dark-surface-container': '#1B2120',
+            'dark-surface-container-high': '#262B2A',
+            'dark-surface-container-highest': '#303635',
+            'dark-on-surface': '#DFE3E2',
+            'dark-surface-variant': '#3D4948',
+            'dark-on-surface-variant': '#BCC9C7',
+            'dark-outline': '#879392',
+            'dark-outline-variant': '#3D4948',
+            'dark-inverse-surface': '#DFE3E2',
+            'dark-inverse-on-surface': '#2C3131',
+            'dark-inverse-primary': '#006A65',
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'md': '8px',
+            'lg': '12px',
+            'full': '9999px',
+          },
+          spacing: {
+            'gutter-xs': '4px',
+            'gutter-sm': '8px',
+            'gutter-md': '12px',
+            'gutter-lg': '16px',
+            'gutter-xl': '24px',
+            'section': '32px',
+            'page-margin': '24px',
+          },
+          fontFamily: {
+            'headline': ['"Hubot Sans"', 'system-ui', 'sans-serif'],
+            'title': ['"Hubot Sans"', 'system-ui', 'sans-serif'],
+            'body': ['"Duru Sans"', 'system-ui', 'sans-serif'],
+            'label': ['"Duru Sans"', 'system-ui', 'sans-serif'],
+            'mono': ['"Fragment Mono"', 'Consolas', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['25px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+            'headline-md': ['19px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+            'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+            'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+            'mono-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+            'mono-sm': ['12.5px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+          },
+          transitionDuration: {
+            'state-change': '100ms',
+            'surface-enter': '150ms',
+            'theme-ripple': '650ms',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wght@500;600;700&family=Duru+Sans&family=Fragment+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+    ::view-transition-old(root) {
+      z-index: 1;
+    }
+    ::view-transition-new(root) {
+      z-index: 9999;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background-color: rgba(109, 122, 120, 0.28);
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(109, 122, 120, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-light-primary/20 dark:selection:bg-dark-primary/20 overflow-hidden">
+
+  <!-- Full-bleed App Shell (no empty sideways space when maximized) -->
+  <div id="app-shell" class="w-full h-screen flex flex-col bg-light-surface dark:bg-dark-surface">
+
+    <!-- Top Titlebar -->
+    <header class="h-12 px-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md shrink-0">
+      <div class="flex items-center gap-gutter-md min-w-0">
+        <div class="w-7 h-7 rounded-sm bg-light-primary dark:bg-dark-primary flex items-center justify-center text-light-on-primary dark:text-dark-on-primary shrink-0">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lan</span>
+        </div>
+        <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface shrink-0">Portway</span>
+        <span id="header-divider" class="text-light-outline-variant dark:text-dark-outline-variant shrink-0" aria-hidden="true">/</span>
+        <span id="header-active-name" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">No project selected</span>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <span id="global-tunnel-indicator" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant tabular-nums">
+          0 tunnels active
+        </span>
+
+        <!-- Theme Toggle Button (Circular Ripple Origin) -->
+        <button id="theme-toggle-btn" type="button" aria-label="Switch to dark mode" title="Toggle light / dark mode" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container hover:text-light-on-surface dark:hover:text-dark-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary transition-colors duration-state-change cursor-pointer">
+          <span id="theme-toggle-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Master-Detail Workspace -->
+    <div class="flex-1 grid grid-cols-[310px_1fr] xl:grid-cols-[340px_1fr] min-h-0 w-full">
+
+      <!-- Left Sidebar: Pick Folder, Search, Scrollable Project List -->
+      <aside class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant flex flex-col min-h-0">
+
+        <!-- Sidebar Top Actions -->
+        <div class="p-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm shrink-0">
+          <button id="pick-folder-btn" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">create_new_folder</span>
+            <span class="font-label text-label-lg">Pick project folder</span>
+          </button>
+
+          <form id="project-search-form" role="search" class="relative flex items-center w-full">
+            <span class="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-gutter-md pointer-events-none" aria-hidden="true">search</span>
+            <input id="project-search-input" type="search" aria-label="Search projects" placeholder="Search projects..." class="w-full pl-9 pr-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-md focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary transition-colors duration-state-change">
+          </form>
+        </div>
+
+        <!-- List Header -->
+        <div class="px-gutter-md pt-gutter-md pb-gutter-xs flex items-center justify-between shrink-0">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Opened projects</span>
+          <span id="project-count" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">0</span>
+        </div>
+
+        <!-- Scrollable Project List -->
+        <nav aria-label="Projects" class="flex-1 overflow-y-auto custom-scroll px-gutter-md pb-gutter-md flex flex-col gap-gutter-xs min-h-0">
+          <div id="project-list" class="flex flex-col gap-gutter-xs"></div>
+          <div id="project-empty-search" class="hidden py-gutter-xl text-center">
+            <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No matching project folders.</p>
+          </div>
+        </nav>
+      </aside>
+
+      <!-- Right Main Workspace -->
+      <main class="bg-light-surface dark:bg-dark-surface flex-1 overflow-y-auto custom-scroll min-w-0 min-h-0 flex flex-col">
+
+        <!-- Quick Tunnel Bar & Active Local Ports -->
+        <section id="quick-tunnel-bar" aria-label="Quick tunnel and active local ports" class="w-full px-gutter-xl py-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container-low/60 flex flex-col gap-gutter-md shrink-0">
+          <form id="quick-tunnel-form" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
+            <div class="relative flex-1 flex items-center">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-gutter-md pointer-events-none" aria-hidden="true">bolt</span>
+              <input id="quick-tunnel-input" type="text" aria-label="Localhost link or port" placeholder="Enter localhost link or port (e.g. 3000 or http://localhost:5173)..." class="w-full pl-9 pr-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary transition-colors duration-state-change">
+            </div>
+            <button id="quick-tunnel-submit-btn" type="submit" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container font-label text-label-lg cursor-pointer transition-colors duration-state-change shrink-0">
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">cloud_upload</span>
+              <span>Create tunnel</span>
+            </button>
+          </form>
+
+          <!-- Detected Active Local Ports -->
+          <div class="flex items-center justify-between gap-gutter-md flex-wrap">
+            <div class="flex items-center gap-gutter-sm flex-wrap min-w-0">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center gap-gutter-xs shrink-0">
+                <span class="w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
+                <span>Active local ports:</span>
+              </span>
+              <div id="active-ports-list" class="flex items-center gap-gutter-xs flex-wrap"></div>
+            </div>
+            <button id="refresh-ports-btn" type="button" title="Scan for active local ports" class="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-sm cursor-pointer shrink-0">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>
+              <span>Scan ports</span>
+            </button>
+          </div>
+
+          <!-- Active Quick Tunnels -->
+          <div id="quick-tunnels-list" hidden class="flex flex-col gap-gutter-xs"></div>
+        </section>
+
+        <!-- Empty State (shown when no projects added yet) -->
+        <div id="empty-workspace" class="flex-1 w-full flex flex-col items-center justify-center p-gutter-xl text-center gap-gutter-lg">
+          <div class="w-14 h-14 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-primary dark:text-dark-primary">
+            <span class="material-symbols-outlined text-[30px]" aria-hidden="true">folder_open</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs max-w-md">
+            <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Open a local project folder</h1>
+            <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Pick any project folder using the Windows file picker to run single or multi-file commands and create a Cloudflare Tunnel in one click.
+            </p>
+          </div>
+          <button id="empty-pick-folder-btn" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container font-label text-label-lg cursor-pointer transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">create_new_folder</span>
+            <span>Pick project folder</span>
+          </button>
+        </div>
+
+        <!-- Active Project Workspace -->
+        <div id="active-workspace" hidden class="w-full p-gutter-xl flex flex-col gap-gutter-xl min-h-full">
+
+          <!-- Active Project Header & Run Control -->
+          <section aria-labelledby="active-project-title" class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-lg pb-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant">
+            <div class="flex flex-col gap-gutter-xs min-w-0">
+              <div class="flex items-center gap-gutter-sm flex-wrap">
+                <h1 id="active-project-title" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface truncate">project-name</h1>
+                <span id="active-status-pill" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">
+                  <span class="w-2 h-2 rounded-full bg-light-outline dark:bg-dark-outline"></span>
+                  <span>Stopped</span>
+                </span>
+              </div>
+              <div class="flex items-center gap-gutter-md flex-wrap">
+                <span id="active-project-path" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant break-all"></span>
+                <span class="text-light-outline-variant dark:text-dark-outline-variant" aria-hidden="true">·</span>
+                <span id="active-project-stack" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"></span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-gutter-sm shrink-0 flex-wrap">
+              <button id="edit-project-btn" type="button" title="Configure commands & files" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low transition-colors duration-state-change cursor-pointer">
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">tune</span>
+                <span class="font-label text-label-lg">Commands</span>
+              </button>
+
+              <button id="toggle-run-btn" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary transition-colors duration-state-change cursor-pointer">
+                <span id="toggle-run-icon" class="material-symbols-outlined text-[17px]" aria-hidden="true">play_arrow</span>
+                <span id="toggle-run-label" class="font-label text-label-lg">Run project</span>
+              </button>
+
+              <button id="remove-project-btn" type="button" title="Remove from list" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:text-light-error dark:hover:text-dark-error hover:border-light-error/50 dark:hover:border-dark-error/50 transition-colors duration-state-change cursor-pointer">
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">delete_outline</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Runtime & Local Port Summary -->
+          <section aria-label="Local runtime details" class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
+            <article class="rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Local address</span>
+              <a id="local-url-link" href="#" class="font-mono text-mono-md text-light-secondary dark:text-dark-secondary hover:underline tabular-nums truncate">http://localhost:3000</a>
+            </article>
+
+            <article class="rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Run commands</span>
+              <div id="active-commands-summary" class="font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface flex flex-col gap-gutter-xs"></div>
+            </article>
+
+            <article class="rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Tunnel target port</span>
+              <span id="active-port" class="font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">3000</span>
+            </article>
+          </section>
+
+          <!-- Cloudflare Tunnel Card -->
+          <section aria-labelledby="tunnel-section-title" class="rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl flex flex-col gap-gutter-lg">
+            <header class="flex items-start justify-between gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center gap-gutter-sm">
+                  <span id="tunnel-header-icon" class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">cloud</span>
+                  <h2 id="tunnel-section-title" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Cloudflare Tunnel</h2>
+                </div>
+                <p id="tunnel-subtitle" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Expose this local project over HTTPS with a temporary Cloudflare Tunnel URL.
+                </p>
+              </div>
+              <span id="tunnel-state-badge" class="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+                Inactive
+              </span>
+            </header>
+
+            <!-- Active Tunnel Link Box -->
+            <div id="tunnel-active-panel" class="hidden flex flex-col gap-gutter-md">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md p-gutter-md rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                <div class="flex items-center gap-gutter-sm min-w-0">
+                  <span class="material-symbols-outlined text-[18px] text-light-secondary dark:text-dark-secondary shrink-0" aria-hidden="true">link</span>
+                  <a id="tunnel-url-link" href="#" class="font-mono text-mono-md text-light-secondary dark:text-dark-secondary hover:underline truncate"></a>
+                </div>
+
+                <div class="flex items-center gap-gutter-sm shrink-0">
+                  <button id="copy-tunnel-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors duration-state-change cursor-pointer">
+                    <span id="copy-tunnel-icon" class="material-symbols-outlined text-[16px]" aria-hidden="true">content_copy</span>
+                    <span id="copy-tunnel-label" class="font-label text-label-lg">Copy</span>
+                  </button>
+
+                  <div id="share-dropdown" class="relative inline-block">
+                    <button id="share-trigger-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="share-menu" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors duration-state-change cursor-pointer">
+                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">share</span>
+                      <span class="font-label text-label-lg">Share</span>
+                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">expand_more</span>
+                    </button>
+
+                    <ul role="menu" id="share-menu" hidden class="absolute right-0 mt-gutter-xs w-60 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant py-gutter-xs z-30 shadow-lg">
+                      <li role="presentation" class="px-gutter-md py-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant">
+                        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Share tunnel link via</span>
+                      </li>
+                      <li role="menuitem" tabindex="-1" data-share-app="whatsapp" class="share-option flex items-center justify-between px-gutter-md py-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low cursor-pointer transition-colors duration-state-change">
+                        <div class="flex items-center gap-gutter-sm">
+                          <span class="material-symbols-outlined text-[17px] text-light-primary dark:text-dark-primary" aria-hidden="true">chat</span>
+                          <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">WhatsApp</span>
+                        </div>
+                        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Open</span>
+                      </li>
+                      <li role="menuitem" tabindex="-1" data-share-app="telegram" class="share-option flex items-center justify-between px-gutter-md py-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low cursor-pointer transition-colors duration-state-change">
+                        <div class="flex items-center gap-gutter-sm">
+                          <span class="material-symbols-outlined text-[17px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">send</span>
+                          <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">Telegram</span>
+                        </div>
+                        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Open</span>
+                      </li>
+                      <li role="menuitem" tabindex="-1" data-share-app="instagram" class="share-option flex items-center justify-between px-gutter-md py-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low cursor-pointer transition-colors duration-state-change">
+                        <div class="flex items-center gap-gutter-sm">
+                          <span class="material-symbols-outlined text-[17px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">photo_camera</span>
+                          <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">Instagram</span>
+                        </div>
+                        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Copy + Open</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <footer class="flex items-center justify-between gap-gutter-md pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex-wrap">
+                <span id="tunnel-meta-text" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+
+                <div class="flex items-center gap-gutter-sm">
+                  <button id="recreate-tunnel-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors duration-state-change cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+                    <span class="font-label text-label-lg">New link</span>
+                  </button>
+
+                  <button id="terminate-tunnel-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container border border-light-error/30 dark:border-dark-error/30 hover:bg-light-error dark:hover:bg-dark-error hover:text-light-on-error dark:hover:text-dark-on-error transition-colors duration-state-change cursor-pointer">
+                    <span class="material-symbols-outlined text-[17px]" aria-hidden="true">link_off</span>
+                    <span class="font-label text-label-lg">Terminate tunnel</span>
+                  </button>
+                </div>
+              </footer>
+            </div>
+
+            <!-- Inactive / Connecting Tunnel Panel -->
+            <div id="tunnel-inactive-panel" class="flex items-center justify-between gap-gutter-md pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant flex-wrap">
+              <span id="tunnel-inactive-hint" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                No active tunnel. Create a temporary Cloudflare Tunnel in one click.
+              </span>
+
+              <div class="flex items-center gap-gutter-sm">
+                <button id="cancel-connecting-btn" hidden type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-label text-label-lg cursor-pointer">
+                  <span>Cancel</span>
+                </button>
+
+                <button id="create-tunnel-btn" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cloud_upload</span>
+                  <span id="create-tunnel-label" class="font-label text-label-lg">Create Cloudflare tunnel</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Process Output Panel -->
+          <section aria-label="Process output" class="flex-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-sm min-h-[220px]">
+            <div class="flex items-center justify-between gap-gutter-md">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Process output</span>
+              <div class="flex items-center gap-gutter-md">
+                <span id="log-status-text" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">Idle</span>
+                <button id="clear-logs-btn" type="button" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer">Clear</button>
+              </div>
+            </div>
+            <div id="process-logs" class="flex-1 overflow-y-auto custom-scroll font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-col gap-1 leading-relaxed max-h-[320px] select-text"></div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add / Edit Project Modal -->
+  <div id="project-modal" hidden class="fixed inset-0 z-40 bg-light-on-surface/40 dark:bg-dark-surface-container-lowest/70 flex items-center justify-center p-gutter-lg">
+    <div role="dialog" aria-modal="true" aria-labelledby="project-modal-title" class="w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scroll rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl flex flex-col gap-gutter-lg shadow-xl">
+      <div class="flex items-center justify-between">
+        <h2 id="project-modal-title" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Configure project</h2>
+        <button id="close-project-modal" type="button" aria-label="Close dialog" class="w-8 h-8 rounded-sm inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <form id="project-form" class="flex flex-col gap-gutter-md">
+        <input id="modal-project-id" type="hidden">
+
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="modal-folder-path" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Project folder</label>
+          <div class="flex items-center gap-gutter-sm">
+            <input id="modal-folder-path" type="text" readonly required class="flex-1 px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm">
+            <button id="modal-change-folder-btn" type="button" class="px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm cursor-pointer shrink-0">Browse...</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="modal-project-name" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Project name</label>
+            <input id="modal-project-name" type="text" required class="w-full px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-md focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="modal-project-stack" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Stack</label>
+            <input id="modal-project-stack" type="text" placeholder="Next.js, Python..." class="w-full px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-md focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="modal-project-port" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Tunnel port</label>
+            <input id="modal-project-port" type="number" required value="3000" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm tabular-nums focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </div>
+        </div>
+
+        <!-- Multi-file / Multi-command Services -->
+        <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">Run commands / files</span>
+              <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Add multiple commands or files if your project needs more than one process (e.g. backend + frontend).</p>
+            </div>
+            <button id="add-service-row-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm cursor-pointer shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+              <span>Add command</span>
+            </button>
+          </div>
+
+          <div id="services-editor-list" class="flex flex-col gap-gutter-sm"></div>
+        </div>
+
+        <div class="flex items-center justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <button id="cancel-project-modal" type="button" class="px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-lg cursor-pointer">Cancel</button>
+          <button id="save-only-btn" type="submit" data-autorun="false" class="px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-lg cursor-pointer">Save</button>
+          <button id="save-and-run-btn" type="submit" data-autorun="true" class="px-gutter-lg py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg cursor-pointer">Save &amp; run</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Subtle Status Toast -->
+  <div id="status-toast" hidden class="fixed bottom-gutter-lg right-gutter-lg z-50 px-gutter-md py-gutter-sm rounded-sm bg-light-inverse-surface dark:bg-dark-inverse-surface text-light-inverse-on-surface dark:text-dark-inverse-on-surface font-body text-body-sm border border-light-outline-variant dark:border-dark-outline-variant shadow-md">
+    <span id="status-toast-text">Copied to clipboard</span>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+{
+  "name": "portway",
+  "version": "1.0.0",
+  "description": "Run local projects and share them instantly with Cloudflare quick tunnels \u2014 a Windows desktop app built with Electron.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win"
+  },
+  "keywords": [
+    "cloudflared",
+    "cloudflare-tunnel",
+    "tunnel",
+    "localhost",
+    "electron",
+    "windows",
+    "dev-tools",
+    "port-forwarding"
+  ],
+  "author": "Vineet Singh",
+  "license": "ISC",
+  "build": {
+    "appId": "com.portway.tunnelmanager",
+    "productName": "Portway",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Portway.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://github.com/buildwithvineet/portway#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/buildwithvineet/portway.git"
+  },
+  "bugs": {
+    "url": "https://github.com/buildwithvineet/portway/issues"
+  }
+}
