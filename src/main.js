@@ -1,119 +1,146 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, exec } = require('child_process');
 const { detectProjectConfig } = require('./projectDetector');
+const portScanner = require('./portScanner');
+const cloudflared = require('./cloudflared');
+const { createPasswordProxy, generatePassword } = require('./passwordProxy');
+const namedTunnel = require('./namedTunnel');
+const updater = require('./updater');
+
+let QRCode = null;
+try { QRCode = require('qrcode'); } catch { QRCode = null; }
 
 let mainWindow = null;
-const MAX_LOGS = 250;
+let tray = null;
+let isQuitting = false;
+let closeConfirmed = false;
+const MAX_LOGS = 400;
+const TRAY_ICON_B64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAjElEQVR4nO3Tuw2AMAwE0NRISAxEw4BMwVSswQLQIYrEOds4fHSFy9y9RE7q+mF/chIBnwRsy1icUIBUbIVAAE2xFlIFaIItCBFgfVrNORjgXVY1wLvdaAYEsJSjOVnAHbdHs6oATzmSR0A4wL2EBLwaMK3zOc0B13IJEQLIlZcQBPxzB8J/QcshgIADck7lssJ81lEAAAAASUVORK5CYII=';
 
-// Persisted project definitions
 let projects = [];
-
-// Live runtime state keyed by project id
-// { services: Map<serviceId, { proc, pid, running }>, tunnelProc, tunnelPid, tunnelUrl, tunnelStatus, logs: string[] }
 const runtimeState = new Map();
-
-// Live quick tunnels (created from direct localhost/port input or detected active ports)
-// Map<id, { id, targetUrl, port, tunnelProc, tunnelPid, tunnelUrl, tunnelStatus, error }>
 const quickTunnels = new Map();
+const intentionalStops = new Set();
+let downloadedUpdatePath = null;
 
-function getDataFilePath() {
-  return path.join(app.getPath('userData'), 'projects.json');
+const DEFAULT_SETTINGS = {
+  theme: 'dark',
+  tray: true,
+  startWithWindows: false,
+  hideNonDevPorts: true,
+  hiddenApps: [],
+  unhiddenApps: [],
+  cloudflaredPromptDismissed: false,
+  publicLinkConfirmed: false,
+  autoInstallCloudflared: true,
+  lastUpdateCheck: 0,
+  updateAvailable: null
+};
+let settings = { ...DEFAULT_SETTINGS };
+
+function userDataDir() { return app.getPath('userData'); }
+function projectsFile() { return path.join(userDataDir(), 'projects.json'); }
+function settingsFile() { return path.join(userDataDir(), 'settings.json'); }
+
+function loadSettings() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    if (parsed && typeof parsed === 'object') settings = { ...DEFAULT_SETTINGS, ...parsed };
+  } catch { settings = { ...DEFAULT_SETTINGS }; }
+  return settings;
+}
+function saveSettings() {
+  try {
+    fs.mkdirSync(userDataDir(), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
+  } catch (err) { console.error('Failed to save settings:', err); }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('settings:updated', settings);
+  }
 }
 
 function loadProjects() {
   try {
-    const file = getDataFilePath();
-    if (fs.existsSync(file)) {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(parsed)) {
-        projects = parsed.map((p) => ({
-          ...p,
-          services: Array.isArray(p.services) && p.services.length > 0
-            ? p.services
-            : [{ id: 'svc-1', name: 'App', command: p.command || 'npm run dev', cwd: '' }]
-        }));
-        return;
-      }
+    const parsed = JSON.parse(fs.readFileSync(projectsFile(), 'utf8'));
+    if (Array.isArray(parsed)) {
+      projects = parsed.map((p) => ({
+        restartOnCrash: false,
+        passwordEnabled: false,
+        password: '',
+        namedTunnel: null,
+        ...p,
+        services: Array.isArray(p.services) && p.services.length > 0
+          ? p.services.map((s) => ({ env: '', ...s }))
+          : [{ id: 'svc-1', name: 'App', command: p.command || 'npm run dev', cwd: '', env: '' }]
+      }));
+      return;
     }
-  } catch (err) {
-    console.error('Failed to load projects:', err);
-  }
+  } catch { /* first run */ }
   projects = [];
 }
-
 function saveProjects() {
   try {
-    const file = getDataFilePath();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(projects, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Failed to save projects:', err);
-  }
+    fs.mkdirSync(userDataDir(), { recursive: true });
+    fs.writeFileSync(projectsFile(), JSON.stringify(projects, null, 2), 'utf8');
+  } catch (err) { console.error('Failed to save projects:', err); }
 }
 
 function getRuntime(projectId) {
   if (!runtimeState.has(projectId)) {
     runtimeState.set(projectId, {
       services: new Map(),
-      tunnelProc: null,
-      tunnelPid: null,
-      tunnelUrl: null,
-      tunnelStatus: 'idle', // 'idle' | 'connecting' | 'connected'
-      logs: []
+      tunnelProc: null, tunnelPid: null, tunnelUrl: null,
+      tunnelStatus: 'idle', tunnelKind: null,
+      proxy: null, passwordProtected: false,
+      startedAt: null, logs: []
     });
   }
   return runtimeState.get(projectId);
 }
 
-function timestamp() {
-  const now = new Date();
-  return now.toTimeString().slice(0, 8);
-}
+function timestamp() { return new Date().toTimeString().slice(0, 8); }
 
 function appendLog(projectId, text) {
   const rt = getRuntime(projectId);
-  const lines = String(text)
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((l) => l.length > 0);
-
-  if (lines.length === 0) return;
-
+  const lines = String(text).split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.length > 0);
+  if (!lines.length) return;
   const formatted = lines.map((line) => `[${timestamp()}] ${line}`);
   rt.logs.push(...formatted);
-  if (rt.logs.length > MAX_LOGS) {
-    rt.logs = rt.logs.slice(rt.logs.length - MAX_LOGS);
-  }
-
+  if (rt.logs.length > MAX_LOGS) rt.logs = rt.logs.slice(rt.logs.length - MAX_LOGS);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('log:appended', { projectId, lines: formatted });
   }
+}
+
+function gitBranch(projectPath) {
+  try {
+    const head = fs.readFileSync(path.join(projectPath, '.git', 'HEAD'), 'utf8').trim();
+    const m = head.match(/^ref: refs\/heads\/(.+)$/);
+    return m ? m[1] : null;
+  } catch { return null; }
 }
 
 function serializeProject(p) {
   const rt = getRuntime(p.id);
   const serviceStates = (p.services || []).map((svc) => {
     const s = rt.services.get(svc.id);
-    return {
-      ...svc,
-      running: Boolean(s && s.running),
-      pid: s && s.running ? s.pid : null
-    };
+    return { ...svc, running: Boolean(s && s.running), pid: s && s.running ? s.pid : null };
   });
-
-  const running = serviceStates.some((s) => s.running);
-  const pids = serviceStates.filter((s) => s.running && s.pid).map((s) => s.pid);
-
   return {
     ...p,
     services: serviceStates,
-    running,
-    pids,
+    running: serviceStates.some((s) => s.running),
+    pids: serviceStates.filter((s) => s.running && s.pid).map((s) => s.pid),
+    branch: gitBranch(p.path),
+    startedAt: rt.startedAt,
     tunnelUrl: rt.tunnelUrl,
     tunnelStatus: rt.tunnelStatus,
+    tunnelKind: rt.tunnelKind,
     tunnelPid: rt.tunnelPid,
+    passwordProtected: rt.passwordProtected,
+    requestCount: rt.proxy && rt.proxy.getRequestCount ? rt.proxy.getRequestCount() : 0,
     logs: rt.logs
   };
 }
@@ -122,6 +149,7 @@ function broadcastState() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('state:updated', projects.map(serializeProject));
   }
+  updateTrayMenu();
 }
 
 function killPidTree(pid) {
@@ -130,130 +158,112 @@ function killPidTree(pid) {
     if (process.platform === 'win32') {
       exec(`taskkill /pid ${pid} /T /F`, { windowsHide: true }, () => resolve());
     } else {
-      try {
-        process.kill(-pid, 'SIGKILL');
-      } catch {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // ignore
-        }
+      try { process.kill(-pid, 'SIGKILL'); } catch {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* ignore */ }
       }
       resolve();
     }
   });
 }
 
-function resolveCloudflaredBin() {
-  const candidates = [
-    'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
-    'C:\\Program Files\\cloudflared\\cloudflared.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'cloudflared', 'cloudflared.exe')
-  ];
-  for (const c of candidates) {
-    if (c && fs.existsSync(c)) return c;
+function parseEnv(envText) {
+  const out = {};
+  for (const line of String(envText || '').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    const eq = t.indexOf('=');
+    if (eq > 0) out[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
   }
-  return 'cloudflared';
+  return out;
 }
 
 function startService(project, svc) {
   const rt = getRuntime(project.id);
   const existing = rt.services.get(svc.id);
   if (existing && existing.running) return;
-
   const workingDir = svc.cwd
-    ? path.isAbsolute(svc.cwd)
-      ? svc.cwd
-      : path.join(project.path, svc.cwd)
+    ? (path.isAbsolute(svc.cwd) ? svc.cwd : path.join(project.path, svc.cwd))
     : project.path;
-
   if (!fs.existsSync(workingDir)) {
     appendLog(project.id, `[${svc.name}] error: directory not found: ${workingDir}`);
     return;
   }
-
   appendLog(project.id, `[${svc.name}] starting: ${svc.command} (in ${workingDir})`);
-
   const proc = spawn(svc.command, [], {
-    cwd: workingDir,
-    shell: true,
-    windowsHide: true,
-    env: { ...process.env, FORCE_COLOR: '0' }
+    cwd: workingDir, shell: true, windowsHide: true,
+    env: { ...process.env, ...parseEnv(svc.env), FORCE_COLOR: '0' }
   });
-
   const svcState = { proc, pid: proc.pid, running: true };
   rt.services.set(svc.id, svcState);
-
+  if (!rt.startedAt) rt.startedAt = Date.now();
   const prefix = project.services.length > 1 ? `[${svc.name}] ` : '';
-
-  proc.stdout.on('data', (chunk) => {
-    const text = chunk.toString('utf8');
-    text.split(/\r?\n/).forEach((line) => {
+  const onData = (chunk) => {
+    chunk.toString('utf8').split(/\r?\n/).forEach((line) => {
       if (line.trim()) appendLog(project.id, `${prefix}${line}`);
     });
-  });
-
-  proc.stderr.on('data', (chunk) => {
-    const text = chunk.toString('utf8');
-    text.split(/\r?\n/).forEach((line) => {
-      if (line.trim()) appendLog(project.id, `${prefix}${line}`);
-    });
-  });
-
+  };
+  proc.stdout.on('data', onData);
+  proc.stderr.on('data', onData);
   proc.on('error', (err) => {
     appendLog(project.id, `[${svc.name}] failed to start: ${err.message}`);
-    svcState.running = false;
-    svcState.pid = null;
+    svcState.running = false; svcState.pid = null;
     broadcastState();
   });
-
   proc.on('exit', (code, signal) => {
-    svcState.running = false;
-    svcState.pid = null;
+    const wasRunning = svcState.running;
+    svcState.running = false; svcState.pid = null;
     appendLog(project.id, `[${svc.name}] exited (code ${code ?? 'null'}${signal ? `, signal ${signal}` : ''})`);
+    const anyRunning = [...rt.services.values()].some((s) => s.running);
+    if (!anyRunning) rt.startedAt = null;
     broadcastState();
+    const key = `${project.id}:${svc.id}`;
+    if (wasRunning && project.restartOnCrash && !intentionalStops.has(key) && !isQuitting) {
+      appendLog(project.id, `[${svc.name}] restarting in 2s (restart on crash)`);
+      setTimeout(() => {
+        const fresh = projects.find((p) => p.id === project.id);
+        const freshSvc = fresh && fresh.services.find((s) => s.id === svc.id);
+        if (fresh && freshSvc && !intentionalStops.has(key)) startService(fresh, freshSvc);
+        broadcastState();
+      }, 2000);
+    }
   });
 }
 
 async function startProject(projectId) {
   const project = projects.find((p) => p.id === projectId);
   if (!project) return;
-
-  for (const svc of project.services) {
-    startService(project, svc);
-  }
+  for (const svc of project.services) intentionalStops.delete(`${projectId}:${svc.id}`);
+  for (const svc of project.services) startService(project, svc);
   broadcastState();
+}
+
+async function closeProxy(rt) {
+  if (rt.proxy) {
+    try { await rt.proxy.close(); } catch { /* ignore */ }
+    rt.proxy = null;
+  }
+  rt.passwordProtected = false;
 }
 
 async function terminateTunnel(projectId) {
   const rt = getRuntime(projectId);
   const pid = rt.tunnelPid || (rt.tunnelProc && rt.tunnelProc.pid);
+  rt.tunnelProc = null; rt.tunnelPid = null; rt.tunnelUrl = null;
+  rt.tunnelStatus = 'idle'; rt.tunnelKind = null;
+  await closeProxy(rt);
   if (pid) {
-    rt.tunnelProc = null;
-    rt.tunnelPid = null;
-    rt.tunnelUrl = null;
-    rt.tunnelStatus = 'idle';
     await killPidTree(pid);
-    appendLog(projectId, 'cloudflared - tunnel terminated');
-    broadcastState();
-  } else {
-    rt.tunnelProc = null;
-    rt.tunnelPid = null;
-    rt.tunnelUrl = null;
-    rt.tunnelStatus = 'idle';
-    broadcastState();
+    appendLog(projectId, '[tunnel] terminated');
   }
+  broadcastState();
 }
 
 async function stopProject(projectId) {
   const project = projects.find((p) => p.id === projectId);
   if (!project) return;
-
   const rt = getRuntime(projectId);
-  if (rt.tunnelStatus !== 'idle') {
-    await terminateTunnel(projectId);
-  }
-
+  for (const svc of project.services) intentionalStops.add(`${projectId}:${svc.id}`);
+  if (rt.tunnelStatus !== 'idle') await terminateTunnel(projectId);
   const kills = [];
   for (const [, svcState] of rt.services.entries()) {
     if (svcState.running && svcState.pid) {
@@ -264,213 +274,191 @@ async function stopProject(projectId) {
     }
   }
   await Promise.all(kills);
+  rt.startedAt = null;
   appendLog(projectId, 'project stopped');
   broadcastState();
 }
 
-async function createTunnel(projectId) {
-  const project = projects.find((p) => p.id === projectId);
-  if (!project) return;
-
-  const rt = getRuntime(projectId);
-
-  // If tunnel already active or connecting, terminate first so user can recreate cleanly
-  if (rt.tunnelStatus !== 'idle') {
-    await terminateTunnel(projectId);
+async function requireCloudflared() {
+  const resolved = await cloudflared.resolveCloudflaredBin(userDataDir());
+  if (!resolved || !resolved.found || !resolved.path) {
+    throw new Error('cloudflared is not installed. Install it from Settings → cloudflared, or run: winget install --id Cloudflare.cloudflared');
   }
+  return resolved.path;
+}
 
-  // Auto-start project services if not already running
+// options: {passwordEnabled, password, kind: 'quick'|'named'}
+async function createTunnel(projectId, options = {}) {
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error('Project not found');
+  const kind = options.kind === 'named' ? 'named' : 'quick';
+  const bin = await requireCloudflared();
+  const rt = getRuntime(projectId);
+  if (rt.tunnelStatus !== 'idle') await terminateTunnel(projectId);
+
   const anyRunning = project.services.some((s) => {
     const st = rt.services.get(s.id);
     return st && st.running;
   });
-  if (!anyRunning) {
-    await startProject(projectId);
+  if (!anyRunning) await startProject(projectId);
+
+  const passwordEnabled = options.passwordEnabled !== undefined
+    ? Boolean(options.passwordEnabled) : Boolean(project.passwordEnabled);
+  let targetUrl = `http://localhost:${project.port}`;
+  if (passwordEnabled) {
+    let password = options.password || project.password || '';
+    if (!password) password = generatePassword();
+    if (project.password !== password || project.passwordEnabled !== true) {
+      project.password = password;
+      project.passwordEnabled = true;
+      saveProjects();
+    }
+    rt.proxy = await createPasswordProxy({ targetPort: Number(project.port), password });
+    rt.passwordProtected = true;
+    targetUrl = rt.proxy.url;
+    appendLog(projectId, '[tunnel] password protection on (local login proxy)');
   }
 
-  const bin = resolveCloudflaredBin();
-  const targetUrl = `http://localhost:${project.port}`;
-  appendLog(projectId, `cloudflared - starting tunnel for ${targetUrl}`);
+  let args;
+  let publicUrl = null;
+  if (kind === 'named') {
+    const nt = project.namedTunnel;
+    if (!nt || !nt.name || !nt.hostname) {
+      await closeProxy(rt);
+      throw new Error('Set up your own domain first (Configure → Own domain): log in to Cloudflare, choose a tunnel name and hostname.');
+    }
+    args = namedTunnel.namedTunnelRunArgs({ tunnel: nt.name, targetUrl });
+    publicUrl = `https://${nt.hostname}`;
+    appendLog(projectId, `[tunnel] starting named tunnel "${nt.name}" for ${targetUrl} -> ${publicUrl}`);
+  } else {
+    args = ['tunnel', '--url', targetUrl];
+    appendLog(projectId, `[tunnel] starting quick tunnel for ${targetUrl}`);
+  }
 
   rt.tunnelStatus = 'connecting';
-  rt.tunnelUrl = null;
+  rt.tunnelKind = kind;
+  rt.tunnelUrl = publicUrl;
   broadcastState();
 
-  const proc = spawn(bin, ['tunnel', '--url', targetUrl], {
-    windowsHide: true,
-    env: { ...process.env }
-  });
-
+  const proc = spawn(bin, args, { windowsHide: true, env: { ...process.env } });
   rt.tunnelProc = proc;
   rt.tunnelPid = proc.pid;
-
   const urlRegex = /https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/;
 
   const handleOutput = (chunk) => {
-    const text = chunk.toString('utf8');
-    const lines = text.split(/\r?\n/);
-    for (const line of lines) {
+    for (const line of chunk.toString('utf8').split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-
       const match = trimmed.match(urlRegex);
-      if (match && !rt.tunnelUrl) {
+      if (kind === 'quick' && match && rt.tunnelStatus !== 'connected') {
         rt.tunnelUrl = match[0];
         rt.tunnelStatus = 'connected';
-        appendLog(projectId, `cloudflared - registered tunnel ${rt.tunnelUrl}`);
+        appendLog(projectId, `[tunnel] public link: ${rt.tunnelUrl}`);
         broadcastState();
-      } else if (trimmed.includes('ERR') || trimmed.includes('failed')) {
-        appendLog(projectId, `cloudflared - ${trimmed}`);
+      } else if (kind === 'named' && /Registered tunnel connection/i.test(trimmed) && rt.tunnelStatus !== 'connected') {
+        rt.tunnelStatus = 'connected';
+        appendLog(projectId, `[tunnel] connected: ${rt.tunnelUrl}`);
+        broadcastState();
+      } else if (/ERR|failed|error/i.test(trimmed)) {
+        appendLog(projectId, `[tunnel] ${trimmed}`);
       }
     }
   };
-
   proc.stdout.on('data', handleOutput);
   proc.stderr.on('data', handleOutput);
-
-  proc.on('error', (err) => {
-    appendLog(projectId, `cloudflared error: ${err.message}`);
-    rt.tunnelProc = null;
-    rt.tunnelPid = null;
-    rt.tunnelUrl = null;
-    rt.tunnelStatus = 'idle';
+  proc.on('error', async (err) => {
+    appendLog(projectId, `[tunnel] cloudflared error: ${err.message}`);
+    rt.tunnelProc = null; rt.tunnelPid = null; rt.tunnelUrl = null;
+    rt.tunnelStatus = 'idle'; rt.tunnelKind = null;
+    await closeProxy(rt);
     broadcastState();
   });
-
-  proc.on('exit', (code) => {
+  proc.on('exit', async (code) => {
     if (rt.tunnelProc === proc) {
-      rt.tunnelProc = null;
-      rt.tunnelPid = null;
-      rt.tunnelUrl = null;
-      rt.tunnelStatus = 'idle';
-      appendLog(projectId, `cloudflared - process exited (code ${code ?? 'null'})`);
+      rt.tunnelProc = null; rt.tunnelPid = null; rt.tunnelUrl = null;
+      rt.tunnelStatus = 'idle'; rt.tunnelKind = null;
+      appendLog(projectId, `[tunnel] cloudflared exited (code ${code ?? 'null'})`);
+      await closeProxy(rt);
       broadcastState();
     }
   });
-}
-
-async function cleanupAllProcesses() {
-  const tasks = [];
-  for (const [, rt] of runtimeState.entries()) {
-    if (rt.tunnelPid) {
-      tasks.push(killPidTree(rt.tunnelPid));
-    }
-    for (const [, svc] of rt.services.entries()) {
-      if (svc.running && svc.pid) {
-        tasks.push(killPidTree(svc.pid));
-      }
-    }
-    rt.tunnelStatus = 'idle';
-    rt.tunnelUrl = null;
-    rt.tunnelPid = null;
-  }
-  for (const [, qt] of quickTunnels.entries()) {
-    if (qt.tunnelPid) {
-      tasks.push(killPidTree(qt.tunnelPid));
-    }
-    qt.tunnelStatus = 'idle';
-    qt.tunnelUrl = null;
-    qt.tunnelPid = null;
-  }
-  await Promise.all(tasks);
+  return serializeProject(project);
 }
 
 function parseLocalTarget(rawInput) {
   const trimmed = String(rawInput || '').trim();
   if (!trimmed) return null;
-
-  // Bare port number like "3000" or ":3000"
   const barePort = trimmed.replace(/^:/, '');
   if (/^\d{1,5}$/.test(barePort)) {
     const port = parseInt(barePort, 10);
-    if (port >= 1 && port <= 65535) {
-      return { targetUrl: `http://localhost:${port}`, port };
-    }
+    if (port >= 1 && port <= 65535) return { targetUrl: `http://localhost:${port}`, port };
     return null;
   }
-
-  // URL with or without protocol
   const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
   try {
     const parsed = new URL(withProto);
-    const port = parsed.port
-      ? parseInt(parsed.port, 10)
-      : parsed.protocol === 'https:'
-        ? 443
-        : 80;
+    const port = parsed.port ? parseInt(parsed.port, 10) : (parsed.protocol === 'https:' ? 443 : 80);
     if (!port || port < 1 || port > 65535) return null;
     return { targetUrl: `${parsed.protocol}//${parsed.hostname}:${port}`, port };
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 function serializeQuickTunnels() {
   return Array.from(quickTunnels.values()).map((qt) => ({
-    id: qt.id,
-    targetUrl: qt.targetUrl,
-    port: qt.port,
-    tunnelUrl: qt.tunnelUrl,
-    tunnelStatus: qt.tunnelStatus,
-    error: qt.error || null
+    id: qt.id, targetUrl: qt.targetUrl, port: qt.port,
+    tunnelUrl: qt.tunnelUrl, tunnelStatus: qt.tunnelStatus,
+    error: qt.error || null,
+    passwordProtected: Boolean(qt.proxy),
+    password: qt.password || ''
   }));
 }
-
 function broadcastQuickTunnels() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('quickTunnel:updated', serializeQuickTunnels());
   }
+  updateTrayMenu();
 }
 
 async function terminateQuickTunnel(id) {
   const qt = quickTunnels.get(id);
-  if (!qt) return;
+  if (!qt) return serializeQuickTunnels();
   const pid = qt.tunnelPid || (qt.tunnelProc && qt.tunnelProc.pid);
   quickTunnels.delete(id);
   broadcastQuickTunnels();
-  if (pid) {
-    await killPidTree(pid);
-  }
+  if (qt.proxy) { try { await qt.proxy.close(); } catch { /* ignore */ } }
+  if (pid) await killPidTree(pid);
+  return serializeQuickTunnels();
 }
 
-async function createQuickTunnel(rawInput) {
+async function createQuickTunnel(rawInput, options = {}) {
   const parsed = parseLocalTarget(rawInput);
-  if (!parsed) {
-    throw new Error('Enter a valid port (e.g. 3000) or localhost URL (e.g. http://localhost:3000)');
-  }
-
-  const { targetUrl, port } = parsed;
+  if (!parsed) throw new Error('Enter a valid port (e.g. 3000) or localhost URL (e.g. http://localhost:3000)');
+  const bin = await requireCloudflared();
+  const { port } = parsed;
+  let { targetUrl } = parsed;
   const id = `qt-${port}`;
+  if (quickTunnels.has(id)) await terminateQuickTunnel(id);
 
-  if (quickTunnels.has(id)) {
-    await terminateQuickTunnel(id);
-  }
-
-  const bin = resolveCloudflaredBin();
   const qt = {
-    id,
-    targetUrl,
-    port,
-    tunnelProc: null,
-    tunnelPid: null,
-    tunnelUrl: null,
-    tunnelStatus: 'connecting',
-    error: null
+    id, targetUrl, port, tunnelProc: null, tunnelPid: null,
+    tunnelUrl: null, tunnelStatus: 'connecting', error: null,
+    proxy: null, password: ''
   };
+  if (options.passwordEnabled) {
+    qt.password = options.password || generatePassword();
+    qt.proxy = await createPasswordProxy({ targetPort: port, password: qt.password });
+    targetUrl = qt.proxy.url;
+    qt.targetUrl = `http://localhost:${port}`;
+  }
   quickTunnels.set(id, qt);
   broadcastQuickTunnels();
 
-  const proc = spawn(bin, ['tunnel', '--url', targetUrl], {
-    windowsHide: true,
-    env: { ...process.env }
-  });
+  const proc = spawn(bin, ['tunnel', '--url', targetUrl], { windowsHide: true, env: { ...process.env } });
   qt.tunnelProc = proc;
   qt.tunnelPid = proc.pid;
-
   const urlRegex = /https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/;
   const handleOutput = (chunk) => {
-    const lines = chunk.toString('utf8').split(/\r?\n/);
-    for (const line of lines) {
+    for (const line of chunk.toString('utf8').split(/\r?\n/)) {
       const match = line.match(urlRegex);
       if (match && !qt.tunnelUrl) {
         qt.tunnelUrl = match[0];
@@ -479,132 +467,193 @@ async function createQuickTunnel(rawInput) {
       }
     }
   };
-
   proc.stdout.on('data', handleOutput);
   proc.stderr.on('data', handleOutput);
-
-  proc.on('error', (err) => {
+  proc.on('error', async (err) => {
     qt.error = err.message;
     qt.tunnelStatus = 'idle';
-    qt.tunnelProc = null;
-    qt.tunnelPid = null;
+    qt.tunnelProc = null; qt.tunnelPid = null;
+    if (qt.proxy) { try { await qt.proxy.close(); } catch { /* ignore */ } qt.proxy = null; }
     broadcastQuickTunnels();
   });
-
-  proc.on('exit', () => {
-    if (qt.tunnelProc === proc) {
+  proc.on('exit', async () => {
+    if (qt.tunnelProc === proc && quickTunnels.get(id) === qt) {
       quickTunnels.delete(id);
+      if (qt.proxy) { try { await qt.proxy.close(); } catch { /* ignore */ } }
       broadcastQuickTunnels();
     }
   });
-
   return serializeQuickTunnels();
 }
 
-function execAsync(cmd) {
-  return new Promise((resolve) => {
-    exec(cmd, { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (_err, stdout) => {
-      resolve(stdout || '');
-    });
-  });
+function activeCounts() {
+  let tunnels = 0;
+  let runningProjects = 0;
+  for (const p of projects) {
+    const rt = getRuntime(p.id);
+    if (rt.tunnelStatus !== 'idle') tunnels += 1;
+    if ([...rt.services.values()].some((s) => s.running)) runningProjects += 1;
+  }
+  for (const qt of quickTunnels.values()) {
+    if (qt.tunnelStatus !== 'idle') tunnels += 1;
+  }
+  return { tunnels, runningProjects };
 }
 
-async function scanActivePorts() {
-  if (process.platform !== 'win32') return [];
-
-  const [netstatOut, tasklistOut] = await Promise.all([
-    execAsync('netstat -ano -p TCP'),
-    execAsync('tasklist /FO CSV /NH')
-  ]);
-
-  const pidToName = new Map();
-  for (const line of tasklistOut.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const match = trimmed.match(/^"([^"]+)","(\d+)"/);
-    if (match) {
-      pidToName.set(parseInt(match[2], 10), match[1]);
+async function cleanupAllProcesses() {
+  const tasks = [];
+  for (const [, rt] of runtimeState.entries()) {
+    if (rt.tunnelPid) tasks.push(killPidTree(rt.tunnelPid));
+    for (const [, svc] of rt.services.entries()) {
+      if (svc.running && svc.pid) tasks.push(killPidTree(svc.pid));
     }
+    if (rt.proxy) tasks.push(rt.proxy.close().catch(() => {}));
+    rt.tunnelStatus = 'idle'; rt.tunnelUrl = null; rt.tunnelPid = null; rt.tunnelKind = null;
   }
+  for (const [, qt] of quickTunnels.entries()) {
+    if (qt.tunnelPid) tasks.push(killPidTree(qt.tunnelPid));
+    if (qt.proxy) tasks.push(qt.proxy.close().catch(() => {}));
+    qt.tunnelStatus = 'idle'; qt.tunnelUrl = null; qt.tunnelPid = null;
+  }
+  await Promise.all(tasks);
+}
 
-  const ignoredProcs = new Set([
-    'system',
-    'idle',
-    'svchost.exe',
-    'lsass.exe',
-    'services.exe',
-    'wininit.exe',
-    'spoolsv.exe',
-    'csrss.exe',
-    'smss.exe',
-    'registry',
-    'memory compression',
-    'cloudflared.exe',
-    'portway.exe',
-    'electron.exe'
-  ]);
-  const ignoredPorts = new Set([135, 445, 5040, 7680]);
-  const portMap = new Map();
-
-  for (const line of netstatOut.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 5) continue;
-    const proto = parts[0];
-    const localAddr = parts[1];
-    const state = parts[3];
-    const pid = parseInt(parts[4], 10);
-
-    if (proto !== 'TCP' || state !== 'LISTENING' || !pid) continue;
-
-    const portMatch = localAddr.match(/:(\d+)$/);
-    if (!portMatch) continue;
-    const port = parseInt(portMatch[1], 10);
-    if (!port || ignoredPorts.has(port)) continue;
-
-    const procName = pidToName.get(pid) || `PID ${pid}`;
-    if (ignoredProcs.has(procName.toLowerCase())) continue;
-
-    if (!portMap.has(port)) {
-      portMap.set(port, {
-        port,
-        pid,
-        processName: procName
-      });
+function updateTrayMenu() {
+  if (!tray) return;
+  const { tunnels, runningProjects } = activeCounts();
+  const status = tunnels || runningProjects
+    ? `${tunnels} tunnel(s) · ${runningProjects} project(s) running`
+    : 'Nothing running';
+  tray.setToolTip(`Portway — ${status}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: status, enabled: false },
+    { type: 'separator' },
+    { label: 'Open Portway', click: () => showWindow() },
+    { type: 'separator' },
+    {
+      label: 'Quit Portway',
+      click: async () => {
+        const counts = activeCounts();
+        if (counts.tunnels || counts.runningProjects) {
+          const ok = await confirmClose(counts, false);
+          if (!ok) return;
+        }
+        closeConfirmed = true;
+        isQuitting = true;
+        await cleanupAllProcesses();
+        app.quit();
+      }
     }
-  }
+  ]));
+}
 
-  return Array.from(portMap.values()).sort((a, b) => a.port - b.port);
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) { createWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function ensureTray() {
+  if (tray || !settings.tray) return;
+  try {
+    const icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`);
+    tray = new Tray(icon);
+    tray.on('click', () => showWindow());
+    tray.on('double-click', () => showWindow());
+    updateTrayMenu();
+  } catch (err) { console.error('Tray failed:', err); }
+}
+function destroyTray() {
+  if (tray) { tray.destroy(); tray = null; }
+}
+
+// Returns true if user chose to close anyway.
+async function confirmClose(counts, offerTray) {
+  const parts = [];
+  if (counts.tunnels) parts.push(`${counts.tunnels} active tunnel${counts.tunnels === 1 ? '' : 's'}`);
+  if (counts.runningProjects) parts.push(`${counts.runningProjects} running project${counts.runningProjects === 1 ? '' : 's'}`);
+  const buttons = offerTray
+    ? ['Keep running in tray', 'Close anyway', 'Cancel']
+    : ['Close anyway', 'Cancel'];
+  const result = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Close Portway?',
+    message: `Closing Portway will terminate ${parts.join(' and ')}.`,
+    detail: 'Your public link(s) will stop working immediately.',
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+    noLink: true
+  });
+  if (offerTray) {
+    if (result.response === 0) { mainWindow.hide(); return false; }
+    return result.response === 1;
+  }
+  return result.response === 0;
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1320,
-    height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    width: 1320, height: 860, minWidth: 960, minHeight: 640,
     title: 'Portway — Local Project Runner & Cloudflare Tunnel',
     autoHideMenuBar: true,
-    backgroundColor: '#F6FAF9',
+    backgroundColor: '#0a0d10',
+    icon: nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
-
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  mainWindow.on('close', async (e) => {
+    if (closeConfirmed || isQuitting) return;
+    const counts = activeCounts();
+    if (!counts.tunnels && !counts.runningProjects) {
+      if (settings.tray) { e.preventDefault(); ensureTray(); mainWindow.hide(); }
+      return;
+    }
+    e.preventDefault();
+    const ok = await confirmClose(counts, Boolean(settings.tray));
+    if (ok) {
+      closeConfirmed = true;
+      isQuitting = true;
+      await cleanupAllProcesses();
+      app.quit();
+    }
+  });
+}
+
+async function silentUpdateCheck() {
+  const DAY = 24 * 60 * 60 * 1000;
+  if (Date.now() - (settings.lastUpdateCheck || 0) < DAY) return;
+  try {
+    const result = await updater.checkForUpdate(app.getVersion());
+    settings.lastUpdateCheck = Date.now();
+    settings.updateAvailable = result.updateAvailable
+      ? { version: result.latestVersion, url: result.releaseUrl }
+      : null;
+    saveSettings();
+  } catch { /* offline etc. — stay silent */ }
 }
 
 app.whenReady().then(() => {
+  loadSettings();
   loadProjects();
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(settings.startWithWindows), openAsHidden: true });
+  } catch { /* non-Windows */ }
   createWindow();
-
+  ensureTray();
+  setTimeout(silentUpdateCheck, 4000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else showWindow();
   });
 });
 
-let isQuitting = false;
 app.on('before-quit', async (e) => {
   if (!isQuitting) {
     isQuitting = true;
@@ -615,24 +664,24 @@ app.on('before-quit', async (e) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin' && !settings.tray) app.quit();
 });
 
-// IPC Handlers
-ipcMain.handle('projects:list', () => {
-  return projects.map(serializeProject);
-});
+// ---------- IPC: projects ----------
+ipcMain.handle('projects:list', () => projects.map(serializeProject));
 
 ipcMain.handle('projects:pick-folder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Select Project Folder',
-    properties: ['openDirectory']
+    title: 'Select Project Folder', properties: ['openDirectory']
   });
-  if (result.canceled || !result.filePaths.length) {
-    return null;
-  }
-  const folderPath = result.filePaths[0];
-  return detectProjectConfig(folderPath);
+  if (result.canceled || !result.filePaths.length) return null;
+  return detectProjectConfig(result.filePaths[0]);
+});
+
+ipcMain.handle('projects:detect-path', (_event, folderPath) => {
+  if (!folderPath || typeof folderPath !== 'string' || !fs.existsSync(folderPath)) return null;
+  const stat = fs.statSync(folderPath);
+  return detectProjectConfig(stat.isDirectory() ? folderPath : path.dirname(folderPath));
 });
 
 ipcMain.handle('projects:pick-file', async (_event, defaultPath) => {
@@ -641,9 +690,7 @@ ipcMain.handle('projects:pick-file', async (_event, defaultPath) => {
     defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined,
     properties: ['openFile']
   });
-  if (result.canceled || !result.filePaths.length) {
-    return null;
-  }
+  if (result.canceled || !result.filePaths.length) return null;
   const filePath = result.filePaths[0];
   const ext = path.extname(filePath).toLowerCase();
   const base = path.basename(filePath);
@@ -652,66 +699,58 @@ ipcMain.handle('projects:pick-file', async (_event, defaultPath) => {
   else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') suggestedCommand = `node "${base}"`;
   else if (ext === '.ts') suggestedCommand = `npx tsx "${base}"`;
   else if (ext === '.ps1') suggestedCommand = `powershell -ExecutionPolicy Bypass -File "${base}"`;
-
-  return {
-    filePath,
-    dirPath: path.dirname(filePath),
-    fileName: base,
-    suggestedCommand
-  };
+  return { filePath, dirPath: path.dirname(filePath), fileName: base, suggestedCommand };
 });
+
+function normalizeServices(services) {
+  return services.map((s, idx) => ({
+    id: s.id || `svc-${Date.now()}-${idx}`,
+    name: (s.name || `Service ${idx + 1}`).trim(),
+    command: (s.command || 'npm run dev').trim(),
+    cwd: (s.cwd || '').trim(),
+    env: typeof s.env === 'string' ? s.env : ''
+  }));
+}
 
 ipcMain.handle('projects:add', async (_event, data) => {
   const id = `${(data.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
-  const services = Array.isArray(data.services) && data.services.length > 0
-    ? data.services.map((s, idx) => ({
-        id: s.id || `svc-${Date.now()}-${idx}`,
-        name: (s.name || `Service ${idx + 1}`).trim(),
-        command: (s.command || 'npm run dev').trim(),
-        cwd: (s.cwd || '').trim()
-      }))
-    : [{ id: `svc-${Date.now()}`, name: 'App', command: 'npm run dev', cwd: '' }];
-
   const newProject = {
     id,
     name: (data.name || path.basename(data.path) || 'local-project').trim(),
     path: data.path,
     stack: (data.stack || 'Local Project').trim(),
     port: Number(data.port) || 3000,
-    services
+    restartOnCrash: Boolean(data.restartOnCrash),
+    passwordEnabled: Boolean(data.passwordEnabled),
+    password: data.password || '',
+    namedTunnel: data.namedTunnel || null,
+    services: Array.isArray(data.services) && data.services.length > 0
+      ? normalizeServices(data.services)
+      : [{ id: `svc-${Date.now()}`, name: 'App', command: 'npm run dev', cwd: '', env: '' }]
   };
-
   projects.unshift(newProject);
   saveProjects();
   appendLog(id, `opened folder ${newProject.path}`);
-  if (data.autoRun) {
-    await startProject(id);
-  } else {
-    broadcastState();
-  }
+  if (data.autoRun) await startProject(id); else broadcastState();
   return serializeProject(newProject);
 });
 
 ipcMain.handle('projects:update', async (_event, data) => {
   const idx = projects.findIndex((p) => p.id === data.id);
   if (idx === -1) return null;
-
   const existing = projects[idx];
   projects[idx] = {
     ...existing,
     name: (data.name || existing.name).trim(),
     stack: (data.stack || existing.stack).trim(),
     port: Number(data.port) || existing.port,
+    restartOnCrash: data.restartOnCrash !== undefined ? Boolean(data.restartOnCrash) : existing.restartOnCrash,
+    passwordEnabled: data.passwordEnabled !== undefined ? Boolean(data.passwordEnabled) : existing.passwordEnabled,
+    password: data.password !== undefined ? data.password : existing.password,
+    namedTunnel: data.namedTunnel !== undefined ? data.namedTunnel : existing.namedTunnel,
     services: Array.isArray(data.services) && data.services.length > 0
-      ? data.services.map((s, i) => ({
-          id: s.id || `svc-${Date.now()}-${i}`,
-          name: (s.name || `Service ${i + 1}`).trim(),
-          command: (s.command || 'npm run dev').trim(),
-          cwd: (s.cwd || '').trim()
-        }))
-      : existing.services
+      ? normalizeServices(data.services) : existing.services
   };
-
   saveProjects();
   broadcastState();
   return serializeProject(projects[idx]);
@@ -725,63 +764,184 @@ ipcMain.handle('projects:remove', async (_event, id) => {
   broadcastState();
   return true;
 });
-
-ipcMain.handle('projects:start', async (_event, id) => {
-  await startProject(id);
-  return true;
-});
-
-ipcMain.handle('projects:stop', async (_event, id) => {
-  await stopProject(id);
-  return true;
-});
-
+ipcMain.handle('projects:start', async (_event, id) => { await startProject(id); return true; });
+ipcMain.handle('projects:stop', async (_event, id) => { await stopProject(id); return true; });
 ipcMain.handle('projects:clear-logs', (_event, id) => {
-  const rt = getRuntime(id);
-  rt.logs = [];
+  getRuntime(id).logs = [];
   broadcastState();
   return true;
 });
-
-ipcMain.handle('tunnel:create', async (_event, id) => {
-  await createTunnel(id);
-  return true;
+ipcMain.handle('projects:export-logs', async (_event, id) => {
+  const project = projects.find((p) => p.id === id);
+  const rt = getRuntime(id);
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export logs',
+    defaultPath: `${project ? project.name : 'portway'}-logs.txt`,
+    filters: [{ name: 'Text', extensions: ['txt', 'log'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  fs.writeFileSync(result.filePath, rt.logs.join('\n'), 'utf8');
+  return result.filePath;
+});
+ipcMain.handle('projects:open-editor', async (_event, id) => {
+  const project = projects.find((p) => p.id === id);
+  if (!project) return false;
+  return new Promise((resolve) => {
+    exec(`code "${project.path}"`, { windowsHide: true }, (err) => {
+      if (err) { shell.openPath(project.path).then(() => resolve(true)); }
+      else resolve(true);
+    });
+  });
 });
 
-ipcMain.handle('tunnel:terminate', async (_event, id) => {
-  await terminateTunnel(id);
-  return true;
-});
+// ---------- IPC: tunnels ----------
+ipcMain.handle('tunnel:create', async (_event, id, options) => createTunnel(id, options || {}));
+ipcMain.handle('tunnel:terminate', async (_event, id) => { await terminateTunnel(id); return true; });
+ipcMain.handle('quickTunnel:list', () => serializeQuickTunnels());
+ipcMain.handle('quickTunnel:create', async (_event, input, options) => createQuickTunnel(input, options || {}));
+ipcMain.handle('quickTunnel:terminate', async (_event, id) => terminateQuickTunnel(id));
 
+// ---------- IPC: app / settings ----------
 ipcMain.handle('app:open-external', async (_event, url) => {
-  if (!url || typeof url !== 'string') return false;
-  try {
-    await shell.openExternal(url);
-    return true;
-  } catch {
-    return false;
-  }
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+  try { await shell.openExternal(url); return true; } catch { return false; }
 });
-
 ipcMain.handle('app:copy-text', (_event, text) => {
   if (typeof text !== 'string') return false;
   clipboard.writeText(text);
   return true;
 });
+ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:generate-password', () => generatePassword());
+ipcMain.handle('app:qr', async (_event, url) => {
+  if (!QRCode || !url) return null;
+  return QRCode.toDataURL(String(url), { width: 360, margin: 2, color: { dark: '#10151b', light: '#ffffff' } });
+});
+ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:save', (_event, partial) => {
+  if (partial && typeof partial === 'object') {
+    settings = { ...settings, ...partial };
+    saveSettings();
+    try {
+      app.setLoginItemSettings({ openAtLogin: Boolean(settings.startWithWindows), openAsHidden: true });
+    } catch { /* ignore */ }
+    if (settings.tray) ensureTray(); else destroyTray();
+  }
+  return settings;
+});
 
+// ---------- IPC: ports ----------
 ipcMain.handle('ports:scan', async () => {
-  return scanActivePorts();
+  return portScanner.scanActivePorts({
+    projectPorts: projects.map((p) => Number(p.port)).filter(Boolean),
+    hiddenApps: settings.hiddenApps || [],
+    unhiddenApps: settings.unhiddenApps || []
+  });
+});
+ipcMain.handle('ports:set-visibility', (_event, key, hidden) => {
+  const k = String(key || '').toLowerCase();
+  if (!k) return settings;
+  const hiddenApps = new Set(settings.hiddenApps || []);
+  const unhiddenApps = new Set(settings.unhiddenApps || []);
+  if (hidden) { hiddenApps.add(k); unhiddenApps.delete(k); }
+  else { unhiddenApps.add(k); hiddenApps.delete(k); }
+  settings.hiddenApps = [...hiddenApps];
+  settings.unhiddenApps = [...unhiddenApps];
+  saveSettings();
+  return settings;
 });
 
-ipcMain.handle('quickTunnel:list', () => {
-  return serializeQuickTunnels();
+// ---------- IPC: cloudflared ----------
+function sendCloudflaredProgress(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('cloudflared:progress', payload);
+  }
+}
+ipcMain.handle('cloudflared:status', async () => cloudflared.getStatus(userDataDir()));
+ipcMain.handle('cloudflared:install', async () => {
+  const result = await cloudflared.installOrUpdate(userDataDir(), sendCloudflaredProgress);
+  return { ...result, status: await cloudflared.getStatus(userDataDir()) };
+});
+ipcMain.handle('cloudflared:update', async () => {
+  const result = await cloudflared.installOrUpdate(userDataDir(), sendCloudflaredProgress);
+  return { ...result, status: await cloudflared.getStatus(userDataDir()) };
+});
+ipcMain.handle('cloudflared:check-update', async () => {
+  const status = await cloudflared.getStatus(userDataDir());
+  const latest = await cloudflared.checkLatest(status.version);
+  return { currentVersion: status.version, ...latest };
 });
 
-ipcMain.handle('quickTunnel:create', async (_event, input) => {
-  return createQuickTunnel(input);
+// ---------- IPC: app updates ----------
+ipcMain.handle('update:check', async () => {
+  const result = await updater.checkForUpdate(app.getVersion());
+  settings.lastUpdateCheck = Date.now();
+  settings.updateAvailable = result.updateAvailable
+    ? { version: result.latestVersion, url: result.releaseUrl } : null;
+  saveSettings();
+  return result;
+});
+ipcMain.handle('update:download', async () => {
+  const result = await updater.checkForUpdate(app.getVersion());
+  if (!result.updateAvailable || !result.asset) throw new Error('No update available to download.');
+  const dest = path.join(app.getPath('downloads'), `Portway-${result.latestVersion}.exe`);
+  const downloaded = await updater.downloadUpdate(result.asset.url, dest, (p) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update:progress', p);
+    }
+  });
+  if (result.asset.size && downloaded.size !== result.asset.size) {
+    throw new Error(`Downloaded file size (${downloaded.size}) does not match the release asset (${result.asset.size}). Please try again.`);
+  }
+  downloadedUpdatePath = downloaded.path;
+  return { path: downloaded.path, size: downloaded.size, version: result.latestVersion };
+});
+ipcMain.handle('update:open', async () => {
+  if (!downloadedUpdatePath || !fs.existsSync(downloadedUpdatePath)) return false;
+  const err = await shell.openPath(downloadedUpdatePath);
+  return !err;
 });
 
-ipcMain.handle('quickTunnel:terminate', async (_event, id) => {
-  await terminateQuickTunnel(id);
-  return serializeQuickTunnels();
+// ---------- IPC: named tunnels ----------
+ipcMain.handle('named:login-status', () => namedTunnel.loginStatus());
+ipcMain.handle('named:login', async () => {
+  const bin = await requireCloudflared();
+  return namedTunnel.login(bin, (line) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('named:output', line);
+    }
+  });
 });
+ipcMain.handle('named:list', async () => {
+  const bin = await requireCloudflared();
+  return namedTunnel.listTunnels(bin);
+});
+ipcMain.handle('named:setup', async (_event, { projectId, name, hostname } = {}) => {
+  const nameCheck = namedTunnel.validateTunnelName(name || '');
+  if (!nameCheck.valid) throw new Error(nameCheck.error || 'Invalid tunnel name');
+  const hostCheck = namedTunnel.validateHostname(hostname || '');
+  if (!hostCheck.valid) throw new Error(hostCheck.error || 'Invalid hostname');
+  const status = namedTunnel.loginStatus();
+  if (!status.loggedIn) throw new Error('Log in to Cloudflare first (this opens your browser).');
+  const bin = await requireCloudflared();
+  const output = [];
+  try {
+    const created = await namedTunnel.createTunnel(bin, name);
+    output.push(`Created tunnel ${created.name} (${created.id})`);
+  } catch (err) {
+    if (/already exists/i.test(err.message)) output.push(`Tunnel "${name}" already exists — reusing it.`);
+    else throw err;
+  }
+  const routed = await namedTunnel.routeDns(bin, name, hostname);
+  output.push(routed.output || `DNS route created: ${hostname} -> tunnel ${name}`);
+  const project = projects.find((p) => p.id === projectId);
+  if (project) {
+    project.namedTunnel = { name, hostname };
+    saveProjects();
+    appendLog(projectId, `[tunnel] own domain ready: https://${hostname}`);
+    broadcastState();
+  }
+  return { name, hostname, output };
+});
+ipcMain.handle('named:start', async (_event, id, options) => createTunnel(id, { ...(options || {}), kind: 'named' }));
+ipcMain.handle('named:stop', async (_event, id) => { await terminateTunnel(id); return true; });

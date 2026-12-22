@@ -1,6 +1,6 @@
 # Portway
 
-**Run local projects and share them instantly with Cloudflare quick tunnels.**
+**Run local projects. Share them instantly.**
 
 🌐 Website: https://buildwithvineet.github.io/portway/
 
@@ -10,33 +10,40 @@ Portway is a Windows desktop app that takes the friction out of demoing work
 in progress. Point it at a project folder and it detects your stack, start
 command, and port automatically. Hit **Run**, then **Create Cloudflare
 tunnel**, and you get a public `https://….trycloudflare.com` link you can
-send to anyone — no deployment, no port forwarding, no Cloudflare account
-needed.
+send to anyone — no deployment, no port forwarding, and no Cloudflare
+account needed for a quick link.
 
 Already have something running? Portway can also tunnel any localhost port
-directly, and it can scan your machine for active listening ports so you can
-share a running app in one click.
+directly, scan your machine for running dev servers, protect a link with a
+password, share it as a QR code, or — with a free Cloudflare account — put
+it on your own domain.
 
 ## Download
 
 Grab the latest build from the
-[**Releases**](https://github.com/buildwithvineet/portway/releases) page:
+[**Releases**](https://github.com/buildwithvineet/portway/releases) page.
+The current release is **v1.0.0**; **v1.1.0** (new dark UI, one-click
+cloudflared install, password-protected links, own-domain tunnels, QR
+sharing, and more) is on its way, and the app will offer the update when it
+lands.
 
 | File | What it is |
 | --- | --- |
 | `Portway.exe` | Single-file portable build — just download and run, no installation |
-| `Portway-1.0.0-portable.zip` | Portable ZIP — extract anywhere and run `Portway.exe` inside |
+| `Portway-<version>-portable.zip` | Portable ZIP — extract anywhere and run `Portway.exe` inside |
+| `SHA256SUMS.txt` | SHA-256 checksums for verifying your download |
 
 > **Note:** Portway is not code-signed yet, so Windows SmartScreen may warn
-> you the first time you run it. Choose **More info → Run anyway**.
+> you the first time you run it. Choose **More info → Run anyway**. You can
+> verify the download against `SHA256SUMS.txt` on the release page.
 
 ## Requirements
 
 - **Windows 10/11 (64-bit)**
-- **[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)**
-  installed and available on your system. Portway looks for it in the
-  standard install locations and on your `PATH`. The easiest way to install
-  it:
+- **cloudflared** — Portway installs it for you automatically on first run
+  (and can update it from inside the app), so there's nothing to set up
+  manually. If you'd rather install it yourself, Portway will use your
+  copy:
 
   ```powershell
   winget install --id Cloudflare.cloudflared
@@ -44,6 +51,8 @@ Grab the latest build from the
 
 - Whatever runtime your own project needs (Node.js, Python, etc.) — Portway
   runs your project's normal start command.
+- A free Cloudflare account **only** if you want to share on your own
+  domain (named tunnels). Quick tunnels need no account at all.
 
 ## Quick start
 
@@ -53,37 +62,81 @@ Grab the latest build from the
 3. Watch your project's output in the built-in log viewer.
 4. Click **Create Cloudflare tunnel**. Portway starts your project if it
    isn't running, launches `cloudflared`, and shows your public
-   `trycloudflare.com` URL with a copy button.
-5. Share the link. Click **Stop** when you're done — Portway terminates the
-   tunnel and your project processes cleanly.
+   `trycloudflare.com` URL with copy/open actions.
+5. Share the link — or show the **QR code** and scan it with your phone.
+   Click **Stop** when you're done; Portway terminates the tunnel and your
+   project processes cleanly.
 
 ### Just need a tunnel for something already running?
 
 - Type a port (`3000`) or a localhost URL (`http://localhost:5173`) into the
   quick-tunnel box and create a tunnel instantly.
-- Or use the active-ports scan to see what's already listening on your
-  machine and tunnel it in one click.
+- Or use the running-ports list to see what's already listening on your
+  machine and tunnel it in one click. The list is filtered to dev servers —
+  installed apps and MCP servers are hidden so they don't clutter it.
+
+### Password-protect a link
+
+Turn on password protection before (or while) sharing and set a password.
+Visitors get a login page first and only reach your app after entering it.
+See [How it works](#how-it-works) for what's happening under the hood.
+
+### Share on your own domain (named tunnels)
+
+Want `demo.yourdomain.com` instead of a random `trycloudflare.com` URL?
+That uses a Cloudflare *named tunnel*:
+
+1. Make sure your domain is added to a (free) Cloudflare account.
+2. In Portway, log in to Cloudflare — this opens Cloudflare's own login
+   flow in your browser and authorizes `cloudflared` on your machine.
+3. Create a tunnel and give it a name.
+4. Pick the hostname you want to share on (for example
+   `demo.yourdomain.com`) and the local port it should point at.
+5. Portway routes the DNS for that hostname through the tunnel. Start the
+   tunnel and your project is live on your domain; the hostname stays the
+   same every time you start it.
+
+### Updates
+
+Portway checks GitHub Releases for new versions and offers the update
+inside the app. You can always download the latest build yourself from the
+[Releases](https://github.com/buildwithvineet/portway/releases) page
+instead.
 
 ## Features
 
 - **Automatic project detection** — stack, package manager (npm / yarn /
-  pnpm / bun), start command, and default port are inferred from your folder.
+  pnpm / bun), start command, and default port are inferred from your
+  folder.
 - **Multi-service projects** — monorepo layouts like `frontend` + `backend`,
   `client` + `server`, `web` + `api`, and `app` + `api` are detected and run
   together, each with its own command and working directory. You can also
   add custom services manually.
-- **One-click Cloudflare quick tunnels** — public `trycloudflare.com` URLs
-  via your installed `cloudflared`, with copy/open actions and live status.
-- **Quick tunnels for any port** — tunnel a bare port or localhost URL
-  without adding a project first.
-- **Active port scanner** — lists processes listening on your machine so you
-  can tunnel what's already running.
+- **One-click cloudflared install** — if cloudflared isn't on your PC,
+  Portway downloads and installs it on first run, and can update it from
+  inside the app. No manual setup.
+- **Quick tunnels, no account** — public `trycloudflare.com` URLs via
+  cloudflared, with copy/open actions and live status. Quick tunnels for
+  any localhost port, no project setup needed.
+- **Password-protected links** — put a password in front of a public link;
+  visitors log in before they reach your app.
+- **Your own domain** — named tunnels let you share on a hostname you own
+  after logging in to Cloudflare.
+- **QR code share** — every live link gets a QR code for opening it on your
+  phone.
+- **Smarter running-ports list** — lists dev servers listening on your
+  machine while hiding installed apps and MCP servers, so you can tunnel
+  what's already running without wading through noise.
 - **Live logs** — combined, timestamped output from your services and
   `cloudflared` inside the app.
 - **Persistent projects** — your project list and configuration are saved
   locally and restored on launch.
-- **Clean shutdown** — stopping a project or quitting Portway terminates the
-  tunnel and child processes.
+- **Tray + close warning** — Portway warns before closing while tunnels
+  are live, and can sit in the system tray.
+- **In-app update check** — new versions from GitHub Releases are offered
+  inside the app.
+- **Clean shutdown** — stopping a project or quitting Portway terminates
+  the tunnel and child processes.
 
 ## Supported stacks (auto-detected)
 
@@ -109,57 +162,68 @@ the project configuration. You can also pick a script file directly
 
 ## How it works
 
-Portway is an [Electron](https://www.electronjs.org/) app:
+Portway is an [Electron](https://www.electronjs.org/) app that drives the
+official `cloudflared` program on your machine:
 
-- The **main process** (`src/main.js`) manages your saved projects, spawns
-  your project's start commands, launches `cloudflared tunnel --url
-  http://localhost:<port>`, watches its output for the public
-  `trycloudflare.com` URL, scans listening ports, and cleans up processes on
-  exit.
-- **Project detection** (`src/projectDetector.js`) inspects a folder's
-  `package.json`, lockfiles, and entry files to infer the stack, package
-  manager, start command, and port.
-- The **renderer** (`src/renderer/`) is the UI, talking to the main process
-  through a small, context-isolated preload bridge (`src/preload.js`).
+- The **main process** manages your saved projects, spawns your project's
+  start commands, launches `cloudflared tunnel --url
+  http://localhost:<port>` for quick tunnels, watches its output for the
+  public `trycloudflare.com` URL, scans listening ports, and cleans up
+  processes on exit.
+- **Project detection** inspects a folder's `package.json`, lockfiles, and
+  entry files to infer the stack, package manager, start command, and port.
+- The **renderer** is the UI, talking to the main process through a small,
+  context-isolated preload bridge.
+- **Password protection** runs as a small local reverse proxy on your PC:
+  the tunnel points at the proxy instead of your app, the proxy serves a
+  login page, and only requests with a valid login cookie (or HTTP Basic
+  auth) are passed through to your app — including WebSocket connections,
+  so hot-reload and live features keep working. The password never leaves
+  your machine except when a visitor types it into the login page through
+  the tunnel.
+- **Named tunnels** store no Cloudflare credentials in Portway. Logging in
+  authorizes `cloudflared` itself, which manages its own `cert.pem`;
+  Portway just asks cloudflared to create the tunnel and route the DNS.
 
 Quick tunnels are Cloudflare's free, account-less tunnels: the URL is
 random, temporary, and stops working when you stop the tunnel or close
 Portway. Only share tunnel links with people you trust — anyone with the
-link can reach your local app while the tunnel is up.
+link can reach your local app while the tunnel is up (turn on password
+protection if that's a concern).
 
-## Run from source
+## Development
 
 ```bash
 git clone https://github.com/buildwithvineet/portway.git
 cd portway
 npm install
-npm start
+npm start        # run the app in development
+npm test         # run the test suite
+npm run build    # build the Windows executable into dist/
 ```
 
-## Build the Windows executable
+`npm run build` uses [electron-builder](https://www.electron.build/) to
+produce the portable `Portway.exe` (and the unpacked app under
+`dist/win-unpacked/`) in `dist/`.
 
-```bash
-npm run build
-```
+### Releasing
 
-This uses [electron-builder](https://www.electron.build/) to produce the
-portable `Portway.exe` in `dist/`.
+Releases are built by GitHub Actions
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) on a
+Windows runner. To cut a release:
 
-## Project structure
-
-```text
-portway/
-├── package.json            # App metadata + electron-builder config
-├── package-lock.json
-└── src/
-    ├── main.js             # Electron main process: projects, tunnels, ports
-    ├── preload.js          # Context-isolated IPC bridge
-    ├── projectDetector.js  # Stack / command / port auto-detection
-    └── renderer/
-        ├── index.html      # UI layout and styles
-        └── app.js          # UI logic
-```
+1. Bump `version` in `package.json` and update
+   [`.github/release-notes.md`](.github/release-notes.md).
+2. Tag the commit `v<version>` (matching `package.json`) and push the tag —
+   or run the **Release** workflow manually from the Actions tab.
+3. The workflow verifies the tag matches `package.json`, builds
+   `Portway.exe`, packages `Portway-<version>-portable.zip`, generates
+   `SHA256SUMS.txt`, and publishes (or updates) the GitHub Release with
+   those assets.
 
 ## License
 
 [MIT](LICENSE) © Vineet Singh
+
+Portway is not affiliated with Cloudflare. Cloudflare and cloudflared are
+trademarks of Cloudflare, Inc.

@@ -1,872 +1,1669 @@
-(function () {
-  let projects = [];
-  let activeId = null;
-  let searchQuery = '';
-  let toastTimer = null;
-  let submitAutoRun = true;
-  let activePorts = [];
-  let quickTunnels = [];
-
-  // DOM refs
-  const projectListEl = document.getElementById('project-list');
-  const projectCountEl = document.getElementById('project-count');
-  const emptySearchEl = document.getElementById('project-empty-search');
-  const searchInputEl = document.getElementById('project-search-input');
-  const searchFormEl = document.getElementById('project-search-form');
-
-  const emptyWorkspaceEl = document.getElementById('empty-workspace');
-  const activeWorkspaceEl = document.getElementById('active-workspace');
-
-  const headerActiveNameEl = document.getElementById('header-active-name');
-  const globalTunnelIndicatorEl = document.getElementById('global-tunnel-indicator');
-  const activeTitleEl = document.getElementById('active-project-title');
-  const activeStatusPillEl = document.getElementById('active-status-pill');
-  const activePathEl = document.getElementById('active-project-path');
-  const activeStackEl = document.getElementById('active-project-stack');
-
-  const editProjectBtn = document.getElementById('edit-project-btn');
-  const toggleRunBtn = document.getElementById('toggle-run-btn');
-  const toggleRunIcon = document.getElementById('toggle-run-icon');
-  const toggleRunLabel = document.getElementById('toggle-run-label');
-  const removeProjectBtn = document.getElementById('remove-project-btn');
-
-  const localUrlLinkEl = document.getElementById('local-url-link');
-  const activeCommandsSummaryEl = document.getElementById('active-commands-summary');
-  const activePortEl = document.getElementById('active-port');
-
-  const tunnelHeaderIconEl = document.getElementById('tunnel-header-icon');
-  const tunnelStateBadgeEl = document.getElementById('tunnel-state-badge');
-  const tunnelSubtitleEl = document.getElementById('tunnel-subtitle');
-  const tunnelActivePanelEl = document.getElementById('tunnel-active-panel');
-  const tunnelInactivePanelEl = document.getElementById('tunnel-inactive-panel');
-  const tunnelInactiveHintEl = document.getElementById('tunnel-inactive-hint');
-  const tunnelUrlLinkEl = document.getElementById('tunnel-url-link');
-  const tunnelMetaTextEl = document.getElementById('tunnel-meta-text');
-  const createTunnelBtn = document.getElementById('create-tunnel-btn');
-  const createTunnelLabel = document.getElementById('create-tunnel-label');
-  const cancelConnectingBtn = document.getElementById('cancel-connecting-btn');
-  const recreateTunnelBtn = document.getElementById('recreate-tunnel-btn');
-  const terminateTunnelBtn = document.getElementById('terminate-tunnel-btn');
-  const copyTunnelBtn = document.getElementById('copy-tunnel-btn');
-  const copyTunnelLabel = document.getElementById('copy-tunnel-label');
-  const copyTunnelIcon = document.getElementById('copy-tunnel-icon');
-
-  const shareTriggerBtn = document.getElementById('share-trigger-btn');
-  const shareMenuEl = document.getElementById('share-menu');
-  const processLogsEl = document.getElementById('process-logs');
-  const logStatusTextEl = document.getElementById('log-status-text');
-  const clearLogsBtn = document.getElementById('clear-logs-btn');
-
-  const themeToggleBtn = document.getElementById('theme-toggle-btn');
-  const themeToggleIcon = document.getElementById('theme-toggle-icon');
-
-  const pickFolderBtn = document.getElementById('pick-folder-btn');
-  const emptyPickFolderBtn = document.getElementById('empty-pick-folder-btn');
-
-  // Quick tunnel & active ports refs
-  const quickTunnelFormEl = document.getElementById('quick-tunnel-form');
-  const quickTunnelInputEl = document.getElementById('quick-tunnel-input');
-  const activePortsListEl = document.getElementById('active-ports-list');
-  const refreshPortsBtn = document.getElementById('refresh-ports-btn');
-  const quickTunnelsListEl = document.getElementById('quick-tunnels-list');
-
-  // Modal refs
-  const projectModalEl = document.getElementById('project-modal');
-  const projectModalTitleEl = document.getElementById('project-modal-title');
-  const closeProjectModalBtn = document.getElementById('close-project-modal');
-  const cancelProjectModalBtn = document.getElementById('cancel-project-modal');
-  const projectFormEl = document.getElementById('project-form');
-  const modalProjectIdEl = document.getElementById('modal-project-id');
-  const modalFolderPathEl = document.getElementById('modal-folder-path');
-  const modalChangeFolderBtn = document.getElementById('modal-change-folder-btn');
-  const modalProjectNameEl = document.getElementById('modal-project-name');
-  const modalProjectStackEl = document.getElementById('modal-project-stack');
-  const modalProjectPortEl = document.getElementById('modal-project-port');
-  const servicesEditorListEl = document.getElementById('services-editor-list');
-  const addServiceRowBtn = document.getElementById('add-service-row-btn');
-  const saveOnlyBtn = document.getElementById('save-only-btn');
-  const saveAndRunBtn = document.getElementById('save-and-run-btn');
-
-  const statusToastEl = document.getElementById('status-toast');
-  const statusToastTextEl = document.getElementById('status-toast-text');
-
-  function showToast(message) {
-    statusToastTextEl.textContent = message;
-    statusToastEl.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      statusToastEl.hidden = true;
-    }, 2600);
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function getActiveProject() {
-    if (!projects.length) return null;
-    return projects.find((p) => p.id === activeId) || projects[0];
-  }
-
-  function renderSidebar() {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = projects.filter((p) => {
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.path.toLowerCase().includes(q) ||
-        p.stack.toLowerCase().includes(q)
-      );
-    });
-
-    projectCountEl.textContent = String(filtered.length);
-    projectListEl.innerHTML = '';
-
-    if (filtered.length === 0) {
-      emptySearchEl.classList.remove('hidden');
-      return;
-    }
-    emptySearchEl.classList.add('hidden');
-
-    filtered.forEach((project) => {
-      const isSelected = activeId === project.id;
-      const card = document.createElement('div');
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      card.className = isSelected
-        ? 'group rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-primary dark:border-dark-primary px-gutter-md py-gutter-sm cursor-pointer transition-colors duration-state-change'
-        : 'group rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 px-gutter-md py-gutter-sm cursor-pointer transition-colors duration-state-change';
-
-      const statusDotClass = project.running
-        ? 'w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary shrink-0'
-        : 'w-2 h-2 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant shrink-0';
-
-      const tunnelBadge = project.tunnelUrl
-        ? '<span class="material-symbols-outlined text-[15px] text-light-secondary dark:text-dark-secondary shrink-0" title="Tunnel active">cloud_done</span>'
-        : project.tunnelStatus === 'connecting'
-          ? '<span class="material-symbols-outlined text-[15px] text-light-tertiary dark:text-dark-tertiary shrink-0 animate-pulse" title="Connecting...">cloud_sync</span>'
-          : '';
-
-      const quickBtnLabel = project.tunnelUrl ? 'Stop' : 'Tunnel';
-      const quickBtnTitle = project.tunnelUrl ? 'Terminate Cloudflare tunnel' : 'Create Cloudflare tunnel in 1 click';
-
-      card.innerHTML = `
-        <div class="flex items-center justify-between gap-gutter-sm">
-          <div class="flex items-center gap-gutter-sm min-w-0">
-            <span class="${statusDotClass}"></span>
-            <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">${escapeHtml(project.name)}</span>
-          </div>
-          <div class="flex items-center gap-gutter-xs shrink-0">
-            ${tunnelBadge}
-            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">:${project.port}</span>
-            <button type="button" data-quick-tunnel="${escapeHtml(project.id)}" title="${quickBtnTitle}" class="ml-1 px-1.5 py-0.5 rounded-sm text-[11px] font-label border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary hover:border-transparent transition-colors cursor-pointer">${quickBtnLabel}</button>
-          </div>
-        </div>
-        <p class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate mt-gutter-xs">${escapeHtml(project.path)}</p>
-      `;
-
-      const quickBtn = card.querySelector('[data-quick-tunnel]');
-      quickBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        activeId = project.id;
-        closeShareMenu();
-        renderAll();
-        if (project.tunnelUrl || project.tunnelStatus === 'connecting') {
-          await window.portway.terminateTunnel(project.id);
-          showToast(`Tunnel terminated for ${project.name}`);
-        } else {
-          showToast(`Creating tunnel for ${project.name}...`);
-          await window.portway.createTunnel(project.id);
-        }
-      });
-
-      const selectProject = () => {
-        activeId = project.id;
-        closeShareMenu();
-        renderAll();
-      };
-
-      card.addEventListener('click', selectProject);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          selectProject();
-        }
-      });
-
-      projectListEl.appendChild(card);
-    });
-  }
-
-  function renderLogs(project) {
-    const wasAtBottom =
-      processLogsEl.scrollHeight - processLogsEl.scrollTop - processLogsEl.clientHeight < 40;
-
-    processLogsEl.innerHTML = (project.logs || [])
-      .map((line) => `<span class="break-all">${escapeHtml(line)}</span>`)
-      .join('');
-
-    if (wasAtBottom || project.logs.length <= 20) {
-      processLogsEl.scrollTop = processLogsEl.scrollHeight;
-    }
-  }
-
-  function updateGlobalTunnelCount() {
-    const projectTunnels = projects.filter((p) => Boolean(p.tunnelUrl)).length;
-    const directTunnels = quickTunnels.filter((qt) => Boolean(qt.tunnelUrl)).length;
-    const activeTunnelCount = projectTunnels + directTunnels;
-    globalTunnelIndicatorEl.textContent =
-      activeTunnelCount === 1 ? '1 tunnel active' : `${activeTunnelCount} tunnels active`;
-  }
-
-  function renderWorkspace() {
-    updateGlobalTunnelCount();
-
-    const project = getActiveProject();
-    if (!project) {
-      headerActiveNameEl.textContent = 'No project selected';
-      emptyWorkspaceEl.hidden = false;
-      activeWorkspaceEl.hidden = true;
-      return;
-    }
-
-    activeId = project.id;
-    emptyWorkspaceEl.hidden = true;
-    activeWorkspaceEl.hidden = false;
-
-    headerActiveNameEl.textContent = project.name;
-    activeTitleEl.textContent = project.name;
-    activePathEl.textContent = project.path;
-    activeStackEl.textContent = project.stack || 'Local Project';
-    activePortEl.textContent = String(project.port);
-
-    const localUrl = `http://localhost:${project.port}`;
-    localUrlLinkEl.textContent = localUrl;
-    localUrlLinkEl.dataset.url = localUrl;
-
-    // Render services / commands summary
-    activeCommandsSummaryEl.innerHTML = (project.services || [])
-      .map((svc) => {
-        const dot = svc.running
-          ? '<span class="w-1.5 h-1.5 rounded-full bg-light-primary dark:bg-dark-primary inline-block shrink-0"></span>'
-          : '<span class="w-1.5 h-1.5 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant inline-block shrink-0"></span>';
-        const label = project.services.length > 1 ? `<span class="text-light-on-surface-variant dark:text-dark-on-surface-variant">${escapeHtml(svc.name)}:</span> ` : '';
-        return `<div class="flex items-center gap-gutter-xs truncate">${dot}${label}<code class="truncate">${escapeHtml(svc.command)}</code></div>`;
-      })
-      .join('');
-
-    if (project.running) {
-      activeStatusPillEl.className =
-        'inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary font-label text-label-sm';
-      activeStatusPillEl.innerHTML =
-        '<span class="w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span><span>Running</span>';
-      toggleRunIcon.textContent = 'stop';
-      toggleRunLabel.textContent = 'Stop project';
-      const pidList = (project.pids || []).join(', ');
-      logStatusTextEl.textContent = pidList ? `PID ${pidList}` : 'Running';
-    } else {
-      activeStatusPillEl.className =
-        'inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm';
-      activeStatusPillEl.innerHTML =
-        '<span class="w-2 h-2 rounded-full bg-light-outline dark:bg-dark-outline"></span><span>Stopped</span>';
-      toggleRunIcon.textContent = 'play_arrow';
-      toggleRunLabel.textContent = 'Run project';
-      logStatusTextEl.textContent = 'Idle';
-    }
-
-    // Tunnel panel states
-    if (project.tunnelUrl) {
-      tunnelHeaderIconEl.textContent = 'cloud_done';
-      tunnelStateBadgeEl.textContent = 'Connected';
-      tunnelStateBadgeEl.className =
-        'font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary border border-light-outline-variant dark:border-dark-outline-variant shrink-0';
-      tunnelSubtitleEl.textContent =
-        'Public HTTPS tunnel active for this local port. Click the link to open it in your browser or share it directly.';
-      tunnelActivePanelEl.classList.remove('hidden');
-      tunnelInactivePanelEl.classList.add('hidden');
-      tunnelUrlLinkEl.textContent = project.tunnelUrl;
-      tunnelUrlLinkEl.dataset.url = project.tunnelUrl;
-      tunnelMetaTextEl.textContent = `cloudflared tunnel --url http://localhost:${project.port}`;
-    } else if (project.tunnelStatus === 'connecting') {
-      tunnelHeaderIconEl.textContent = 'cloud_sync';
-      tunnelStateBadgeEl.textContent = 'Connecting...';
-      tunnelStateBadgeEl.className =
-        'font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary border border-light-outline-variant dark:border-dark-outline-variant shrink-0';
-      tunnelSubtitleEl.textContent = 'Starting cloudflared and waiting for public trycloudflare.com URL...';
-      tunnelActivePanelEl.classList.add('hidden');
-      tunnelInactivePanelEl.classList.remove('hidden');
-      tunnelInactiveHintEl.textContent = `Binding tunnel to http://localhost:${project.port}...`;
-      createTunnelBtn.disabled = true;
-      createTunnelBtn.classList.add('opacity-50', 'cursor-not-allowed');
-      createTunnelLabel.textContent = 'Connecting...';
-      cancelConnectingBtn.hidden = false;
-    } else {
-      tunnelHeaderIconEl.textContent = 'cloud';
-      tunnelStateBadgeEl.textContent = 'Inactive';
-      tunnelStateBadgeEl.className =
-        'font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant shrink-0';
-      tunnelSubtitleEl.textContent =
-        'Expose this local project over HTTPS with a temporary Cloudflare Tunnel URL.';
-      tunnelActivePanelEl.classList.add('hidden');
-      tunnelInactivePanelEl.classList.remove('hidden');
-      tunnelInactiveHintEl.textContent = project.running
-        ? 'Local server is running. Create a Cloudflare Tunnel to share it.'
-        : `Click Create Cloudflare tunnel to start ${project.name} and expose port ${project.port} in one click.`;
-      createTunnelBtn.disabled = false;
-      createTunnelBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-      createTunnelLabel.textContent = 'Create Cloudflare tunnel';
-      cancelConnectingBtn.hidden = true;
-    }
-
-    renderLogs(project);
-  }
-
-  function renderAll() {
-    renderSidebar();
-    renderWorkspace();
-  }
-
-  // Clickable links -> open in default Windows browser
-  localUrlLinkEl.addEventListener('click', (e) => {
-    e.preventDefault();
-    const url = localUrlLinkEl.dataset.url;
-    if (url) window.portway.openExternal(url);
-  });
-
-  tunnelUrlLinkEl.addEventListener('click', (e) => {
-    e.preventDefault();
-    const url = tunnelUrlLinkEl.dataset.url;
-    if (url) window.portway.openExternal(url);
-  });
-
-  // Search filtering
-  searchInputEl.addEventListener('input', (e) => {
-    searchQuery = e.target.value;
-    renderSidebar();
-  });
-  searchFormEl.addEventListener('submit', (e) => e.preventDefault());
-
-  // Run / Stop project
-  toggleRunBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    if (project.running) {
-      await window.portway.stopProject(project.id);
-      showToast(`Stopped ${project.name}`);
-    } else {
-      await window.portway.startProject(project.id);
-      showToast(`Started ${project.name}`);
-    }
-  });
-
-  // Remove project
-  removeProjectBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    await window.portway.removeProject(project.id);
-    activeId = null;
-    showToast(`Removed ${project.name}`);
-  });
-
-  // Clear logs
-  clearLogsBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    await window.portway.clearLogs(project.id);
-  });
-
-  // Tunnel actions
-  createTunnelBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    await window.portway.createTunnel(project.id);
-  });
-
-  recreateTunnelBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    showToast('Creating fresh Cloudflare Tunnel...');
-    await window.portway.createTunnel(project.id);
-  });
-
-  cancelConnectingBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    await window.portway.terminateTunnel(project.id);
-    showToast('Tunnel creation cancelled');
-  });
-
-  terminateTunnelBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project) return;
-    closeShareMenu();
-    await window.portway.terminateTunnel(project.id);
-    showToast('Cloudflare Tunnel terminated');
-  });
-
-  // Copy Tunnel Link
-  copyTunnelBtn.addEventListener('click', async () => {
-    const project = getActiveProject();
-    if (!project || !project.tunnelUrl) return;
-    await window.portway.copyText(project.tunnelUrl);
-    copyTunnelIcon.textContent = 'check';
-    copyTunnelLabel.textContent = 'Copied';
-    showToast('Tunnel link copied to clipboard');
-    setTimeout(() => {
-      copyTunnelIcon.textContent = 'content_copy';
-      copyTunnelLabel.textContent = 'Copy';
-    }, 1600);
-  });
-
-  // Share Dropdown
-  function openShareMenu() {
-    shareMenuEl.hidden = false;
-    shareTriggerBtn.setAttribute('aria-expanded', 'true');
-  }
-
-  function closeShareMenu() {
-    shareMenuEl.hidden = true;
-    shareTriggerBtn.setAttribute('aria-expanded', 'false');
-  }
-
-  shareTriggerBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (shareMenuEl.hidden) openShareMenu();
-    else closeShareMenu();
-  });
-
-  document.addEventListener('click', (e) => {
-    const dropdown = document.getElementById('share-dropdown');
-    if (!shareMenuEl.hidden && dropdown && !dropdown.contains(e.target)) {
-      closeShareMenu();
-    }
-  });
-
-  document.querySelectorAll('.share-option').forEach((item) => {
-    item.addEventListener('click', async () => {
-      const project = getActiveProject();
-      if (!project || !project.tunnelUrl) return;
-      const encodedUrl = encodeURIComponent(project.tunnelUrl);
-      const encodedText = encodeURIComponent(`Preview ${project.name}: ${project.tunnelUrl}`);
-      const app = item.getAttribute('data-share-app');
-      closeShareMenu();
-
-      if (app === 'whatsapp') {
-        await window.portway.openExternal(`https://wa.me/?text=${encodedText}`);
-        showToast('Opened WhatsApp share');
-      } else if (app === 'telegram') {
-        await window.portway.openExternal(`https://t.me/share/url?url=${encodedUrl}&text=${encodeURIComponent(project.name)}`);
-        showToast('Opened Telegram share');
-      } else if (app === 'instagram') {
-        await window.portway.copyText(project.tunnelUrl);
-        await window.portway.openExternal('https://www.instagram.com/direct/inbox/');
-        showToast('Link copied & opened Instagram');
-      }
-    });
-  });
-
-  // Services Editor (Multi-file / Multi-command support)
-  function createServiceRow(svc = { name: 'App', command: 'npm run dev', cwd: '' }) {
-    const row = document.createElement('div');
-    row.className = 'service-row p-gutter-md rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm';
-    row.innerHTML = `
-      <div class="grid grid-cols-1 sm:grid-cols-[130px_1fr_auto] gap-gutter-sm items-center">
-        <input type="text" class="svc-name px-gutter-sm py-1.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm" placeholder="Label (e.g. API)" value="${escapeHtml(svc.name || '')}">
-        <input type="text" class="svc-command px-gutter-sm py-1.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm" placeholder="Command (e.g. python server.py)" value="${escapeHtml(svc.command || '')}" required>
-        <div class="flex items-center gap-gutter-xs">
-          <button type="button" class="svc-pick-file px-gutter-sm py-1.5 rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm cursor-pointer" title="Pick a file with Windows Explorer">Pick file</button>
-          <button type="button" class="svc-remove w-7 h-7 rounded-sm inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error cursor-pointer" title="Remove command">
-            <span class="material-symbols-outlined text-[16px]">close</span>
-          </button>
-        </div>
-      </div>
-      <div class="flex items-center gap-gutter-sm">
-        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Subfolder (optional):</span>
-        <input type="text" class="svc-cwd flex-1 px-gutter-sm py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm" placeholder="Leave blank for project root, or e.g. backend" value="${escapeHtml(svc.cwd || '')}">
-      </div>
-    `;
-
-    row.querySelector('.svc-pick-file').addEventListener('click', async () => {
-      const rootFolder = modalFolderPathEl.value.trim();
-      const picked = await window.portway.pickFile(rootFolder);
-      if (!picked) return;
-      row.querySelector('.svc-command').value = picked.suggestedCommand;
-      if (!row.querySelector('.svc-name').value.trim()) {
-        row.querySelector('.svc-name').value = picked.fileName;
-      }
-      if (rootFolder && picked.dirPath.toLowerCase().startsWith(rootFolder.toLowerCase())) {
-        let rel = picked.dirPath.slice(rootFolder.length).replace(/^[\\/]+/, '');
-        row.querySelector('.svc-cwd').value = rel;
-      }
-    });
-
-    row.querySelector('.svc-remove').addEventListener('click', () => {
-      if (servicesEditorListEl.querySelectorAll('.service-row').length > 1) {
-        row.remove();
-      } else {
-        showToast('At least one run command is required');
-      }
-    });
-
-    servicesEditorListEl.appendChild(row);
-  }
-
-  function openProjectModal(mode, data) {
-    modalProjectIdEl.value = mode === 'edit' ? data.id : '';
-    projectModalTitleEl.textContent = mode === 'edit' ? `Configure ${data.name}` : 'Add project folder';
-    modalFolderPathEl.value = data.path || '';
-    modalProjectNameEl.value = data.name || '';
-    modalProjectStackEl.value = data.stack || 'Local Project';
-    modalProjectPortEl.value = String(data.port || 3000);
-    modalChangeFolderBtn.hidden = mode === 'edit';
-
-    servicesEditorListEl.innerHTML = '';
-    const list = Array.isArray(data.services) && data.services.length > 0
-      ? data.services
-      : [{ name: 'App', command: 'npm run dev', cwd: '' }];
-    list.forEach((svc) => createServiceRow(svc));
-
-    projectModalEl.hidden = false;
-    modalProjectNameEl.focus();
-  }
-
-  function closeProjectModal() {
-    projectModalEl.hidden = true;
-  }
-
-  async function handlePickFolder() {
-    const detected = await window.portway.pickFolder();
-    if (!detected) return;
-    openProjectModal('add', detected);
-  }
-
-  pickFolderBtn.addEventListener('click', handlePickFolder);
-  emptyPickFolderBtn.addEventListener('click', handlePickFolder);
-
-  modalChangeFolderBtn.addEventListener('click', async () => {
-    const detected = await window.portway.pickFolder();
-    if (!detected) return;
-    openProjectModal('add', detected);
-  });
-
-  addServiceRowBtn.addEventListener('click', () => {
-    const count = servicesEditorListEl.querySelectorAll('.service-row').length + 1;
-    createServiceRow({ name: `Service ${count}`, command: '', cwd: '' });
-  });
-
-  closeProjectModalBtn.addEventListener('click', closeProjectModal);
-  cancelProjectModalBtn.addEventListener('click', closeProjectModal);
-
-  saveOnlyBtn.addEventListener('click', () => {
-    submitAutoRun = false;
-  });
-  saveAndRunBtn.addEventListener('click', () => {
-    submitAutoRun = true;
-  });
-
-  projectFormEl.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const id = modalProjectIdEl.value.trim();
-    const folderPath = modalFolderPathEl.value.trim();
-    const name = modalProjectNameEl.value.trim();
-    const stack = modalProjectStackEl.value.trim() || 'Local Project';
-    const port = parseInt(modalProjectPortEl.value, 10) || 3000;
-
-    const services = Array.from(servicesEditorListEl.querySelectorAll('.service-row')).map((row, idx) => ({
-      id: `svc-${Date.now()}-${idx}`,
-      name: row.querySelector('.svc-name').value.trim() || `Service ${idx + 1}`,
-      command: row.querySelector('.svc-command').value.trim() || 'npm run dev',
-      cwd: row.querySelector('.svc-cwd').value.trim()
-    }));
-
-    if (id) {
-      await window.portway.updateProject({ id, name, stack, port, services });
-      if (submitAutoRun) {
-        await window.portway.stopProject(id);
-        await window.portway.startProject(id);
-      }
-      showToast(`Updated ${name}`);
-    } else {
-      const added = await window.portway.addProject({
-        name,
-        path: folderPath,
-        stack,
-        port,
-        services,
-        autoRun: submitAutoRun
-      });
-      if (added && added.id) activeId = added.id;
-      showToast(submitAutoRun ? `Added and started ${name}` : `Added ${name}`);
-    }
-
-    closeProjectModal();
-  });
-
-  editProjectBtn.addEventListener('click', () => {
-    const project = getActiveProject();
-    if (!project) return;
-    openProjectModal('edit', project);
-  });
-
-  // Theme Toggle with Circular Ripple Animation & persistence
-  function applyThemeState(isDark) {
-    document.documentElement.classList.toggle('dark', isDark);
-    themeToggleIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
-    themeToggleBtn.setAttribute(
-      'aria-label',
-      isDark ? 'Switch to light mode' : 'Switch to dark mode'
-    );
-    try {
-      localStorage.setItem('portway-theme', isDark ? 'dark' : 'light');
-    } catch {
-      // ignore
-    }
-  }
-
-  themeToggleBtn.addEventListener('click', () => {
-    const nextIsDark = !document.documentElement.classList.contains('dark');
-    const prefersReduced =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReduced || typeof document.startViewTransition !== 'function') {
-      applyThemeState(nextIsDark);
-      return;
-    }
-
-    const rect = themeToggleBtn.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y)
-    );
-
-    const transition = document.startViewTransition(() => {
-      applyThemeState(nextIsDark);
-    });
-
-    transition.ready.then(() => {
-      document.documentElement.animate(
-        {
-          clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${endRadius}px at ${x}px ${y}px)`
-          ]
-        },
-        {
-          duration: 650,
-          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-          pseudoElement: '::view-transition-new(root)'
-        }
-      );
-    });
-  });
-
-  // Restore saved theme
+'use strict';
+/* Portway renderer — vanilla JS, no framework, no remote assets. */
+const api = window.portway || {};
+const has = (name) => typeof api[name] === 'function';
+async function call(name, ...args) {
+  if (!has(name)) return undefined;
+  return api[name](...args);
+}
+
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+const esc = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+const state = {
+  projects: [],
+  quickTunnels: [],
+  settings: {
+    theme: 'dark', tray: true, startWithWindows: false, hideNonDevPorts: true,
+    hiddenApps: [], unhiddenApps: [], cloudflaredPromptDismissed: false,
+    publicLinkConfirmed: false, autoInstallCloudflared: true,
+    lastUpdateCheck: null, updateAvailable: null
+  },
+  view: 'project', // 'project' | 'ports' | 'settings'
+  settingsTab: 'general',
+  selectedId: null,
+  search: '',
+  logFilter: 'all', // all | app | tunnel | errors
+  logSearch: '',
+  tunnelOpts: {}, // projectId -> {passwordEnabled, password, ownDomain}
+  ports: { dev: [], hidden: [], showAll: false, loading: false, scanned: false, error: null },
+  cf: { status: null, check: null, busy: null, progress: null, error: null },
+  update: { result: null, checking: false, downloading: false, progress: null, downloaded: false, error: null },
+  version: null,
+  bannerDismissed: false,
+  modal: null, // {type, ...}
+  palette: null, // {query, index, items}
+  share: null,
+  configure: null,
+  pendingPublicAction: null,
+  busy: {} // action keys -> true
+};
+
+const WINGET_CMD = 'winget install --id Cloudflare.cloudflared -e';
+const GITHUB_URL = 'https://github.com/buildwithvineet/portway';
+const SITE_URL = 'https://buildwithvineet.github.io/portway';
+
+function selectedProject() {
+  return state.projects.find((p) => p.id === state.selectedId) || state.projects[0] || null;
+}
+function tunnelCount() {
+  return state.projects.filter((p) => p.tunnelStatus === 'connected').length +
+    state.quickTunnels.filter((q) => q.tunnelStatus === 'connected').length;
+}
+function errMsg(e) {
+  if (!e) return 'Something went wrong';
+  return String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+async function copyWithFeedback(text, btn) {
+  try { await call('copyText', text); } catch (e) { /* fall through */ }
+  if (btn) {
+    const old = btn.innerHTML;
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.innerHTML = old; }, 1300);
+  } else toast('Copied to clipboard');
+}
+function fmtUptime(startedAt) {
+  if (!startedAt) return null;
+  const ms = Date.now() - new Date(startedAt).getTime();
+  if (!isFinite(ms) || ms < 0) return null;
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return 'up <1m';
+  if (m < 60) return `up ${m}m`;
+  const h = Math.floor(m / 60);
+  return `up ${h}h ${m % 60}m`;
+}
+function hostOf(url) {
+  try { return new URL(url).host; } catch (e) { return String(url || '').replace(/^https?:\/\//, ''); }
+}
+function prettyUrl(url) {
+  const host = hostOf(url);
+  const i = host.indexOf('.');
+  if (i < 0) return esc(host);
+  return `${esc(host.slice(0, i))}<span class="dim">${esc(host.slice(i))}</span>`;
+}
+function logKind(line) {
+  const s = String(line);
+  if (/\[tunnel\]|cloudflared|trycloudflare/i.test(s)) return 'tunnel';
+  if (/error|failed|exception|fatal|eaddrinuse|traceback/i.test(s)) return 'error';
+  return 'app';
+}
+function logMatches(line) {
+  const kind = logKind(line);
+  if (state.logFilter === 'app' && kind === 'tunnel') return false;
+  if (state.logFilter === 'tunnel' && kind !== 'tunnel') return false;
+  if (state.logFilter === 'errors' && kind !== 'error') return false;
+  if (state.logSearch && !String(line).toLowerCase().includes(state.logSearch.toLowerCase())) return false;
+  return true;
+}
+function logLineHtml(line) {
+  const kind = logKind(line);
+  const cls = kind === 'tunnel' ? 'ln tunnel-ln' : kind === 'error' ? 'ln err' : 'ln';
+  const html = esc(line).replace(/\[(app|tunnel|portway)\]/gi, '<span class="src">[$1]</span>');
+  return `<div class="${cls}">${html}</div>`;
+}
+
+/* ---------- theme ---------- */
+const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+function applyTheme() {
+  const t = state.settings.theme || 'dark';
+  const resolved = t === 'system' ? (mq && mq.matches ? 'light' : 'dark') : t;
+  document.documentElement.setAttribute('data-theme', resolved);
+}
+if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
+
+async function saveSettings(partial) {
+  Object.assign(state.settings, partial);
+  applyTheme();
   try {
-    const savedTheme = localStorage.getItem('portway-theme');
-    if (savedTheme === 'dark') {
-      applyThemeState(true);
-    }
-  } catch {
-    // ignore
+    const saved = await call('saveSettings', partial);
+    if (saved && typeof saved === 'object') Object.assign(state.settings, saved);
+  } catch (e) { toast(errMsg(e)); }
+}
+
+/* ---------- titlebar / banner / sidebar ---------- */
+function renderTitlebar() {
+  const p = selectedProject();
+  let crumb = '';
+  if (state.view === 'ports') crumb = '/ <b>running ports</b>';
+  else if (state.view === 'settings') crumb = '/ <b>settings</b>';
+  else if (p && state.projects.length) crumb = `/ <b>${esc(p.name)}</b>`;
+  const n = tunnelCount();
+  const cf = state.cf.status;
+  const right = state.projects.length || n
+    ? `<span class="pill"><span class="dot ${n ? '' : 'off'}"></span>${n} tunnel${n === 1 ? '' : 's'} active</span>`
+    : (cf && cf.installed
+      ? '<span class="pill"><span class="dot"></span>cloudflared ready</span>'
+      : '<span class="pill"><span class="dot amber"></span>cloudflared not installed</span>');
+  $('#titlebar').innerHTML = `
+    <div class="logo"><div class="arch"></div>Portway</div>
+    <div class="crumb">${crumb}</div>
+    <div class="sp"></div>${right}
+    <button class="kbd" data-action="open-palette" title="Command palette">Ctrl K</button>`;
+}
+function renderBanner() {
+  const u = state.settings.updateAvailable || (state.update.result && state.update.result.updateAvailable ? state.update.result : null);
+  const el = $('#banner');
+  if (!u || state.bannerDismissed) { el.innerHTML = ''; return; }
+  const v = u.version || u.latestVersion || '';
+  el.innerHTML = `<div class="banner"><span class="dot amber"></span>
+    <span>Portway ${esc(v)} is available.</span>
+    <button class="btn sm primary" data-action="banner-update">View update</button>
+    <span class="sp"></span>
+    <button class="x" data-action="banner-dismiss" aria-label="Dismiss">✕</button></div>`;
+}
+function projectRow(p) {
+  const live = p.tunnelStatus === 'connected';
+  const sel = state.view === 'project' && selectedProject() && selectedProject().id === p.id;
+  return `<button class="proj ${sel ? 'sel' : ''}" data-action="select-project" data-id="${esc(p.id)}">
+    <span class="dot ${p.running ? '' : 'off'}"></span>
+    <span class="mid">
+      <span class="nm">${esc(p.name)}${live ? '<span class="tag">live</span>' : ''}</span>
+      <span class="pth" style="display:block">${esc(p.path || '')}</span>
+    </span>
+    <span class="port ${p.running ? 'live' : ''}">:${esc(p.port || '')}</span>
+  </button>`;
+}
+function quickRow(q) {
+  const label = q.port ? `localhost:${q.port}` : (q.targetUrl || 'tunnel');
+  const sub = q.tunnelStatus === 'connected' && q.tunnelUrl ? hostOf(q.tunnelUrl)
+    : q.tunnelStatus === 'connecting' ? 'connecting…' : (q.error || 'stopped');
+  return `<div class="proj">
+    <span class="dot ${q.tunnelStatus === 'connected' ? '' : q.tunnelStatus === 'connecting' ? 'amber pulse' : 'off'}"></span>
+    <span class="mid">
+      <span class="nm mono" style="font-size:13px">${esc(label)}${q.passwordProtected ? '<span class="tag green">locked</span>' : ''}</span>
+      <span class="pth" style="display:block">${esc(sub)}</span>
+      ${q.error ? `<span class="qt-err" style="display:block">${esc(q.error)}</span>` : ''}
+    </span>
+    <span class="acts">
+      ${q.tunnelUrl ? `<button data-action="copy" data-text="${esc(q.tunnelUrl)}">Copy</button>` : ''}
+      <button class="danger" data-action="qt-terminate" data-id="${esc(q.id)}">Close</button>
+    </span>
+  </div>`;
+}
+function renderSidebar() {
+  const side = $('#sidebar');
+  if (!state.projects.length && state.view === 'project' && !state.quickTunnels.length) {
+    side.classList.add('hidden');
+    side.innerHTML = '';
+    return;
   }
+  side.classList.remove('hidden');
+  const cf = state.cf.status;
+  const cfLine = !cf ? 'cloudflared · checking…'
+    : cf.installed ? `cloudflared ${esc(cf.version || '')} · ready`
+    : 'cloudflared · not installed';
+  const portsCnt = state.ports.scanned
+    ? `${state.ports.dev.length} dev · ${state.ports.hidden.length} hidden` : '';
+  side.innerHTML = `
+    <button class="addbtn" data-action="add-project">＋&nbsp; Add project</button>
+    <div class="search">⌕<input id="project-search" type="text" placeholder="Search projects" value="${esc(state.search)}" autocomplete="off"><span class="kbd">/</span></div>
+    <div id="side-scroll">
+      <div class="slabel"><span>Projects</span><span>${state.projects.length}</span></div>
+      <div id="project-list"></div>
+      <div class="slabel"><span>Quick tunnels</span><span>${state.quickTunnels.length}</span></div>
+      <div class="quickrow">
+        <input id="side-quick-input" type="text" placeholder="port — e.g. 5173" autocomplete="off">
+        <button class="btn sm primary" data-action="side-quick-create">Tunnel</button>
+      </div>
+      <div id="quick-list" style="margin-top:6px"></div>
+    </div>
+    <div class="sidefoot">
+      <button class="navrow ${state.view === 'ports' ? 'sel' : ''}" data-action="goto" data-view="ports">◎ Running ports<span class="sp"></span><span class="cnt">${portsCnt}</span></button>
+      <button class="navrow ${state.view === 'settings' ? 'sel' : ''}" data-action="goto" data-view="settings">⚙ Settings</button>
+      <button class="cfstat" data-action="goto-settings" data-tab="cloudflared"><span class="dot ${cf && cf.installed ? '' : 'amber'}"></span>${cfLine}</button>
+    </div>`;
+  renderProjectList();
+  renderQuickList();
+}
+function renderProjectList() {
+  const el = $('#project-list');
+  if (!el) return;
+  const q = state.search.trim().toLowerCase();
+  const list = state.projects.filter((p) => !q ||
+    `${p.name} ${p.path} ${p.stack} ${p.port}`.toLowerCase().includes(q));
+  el.innerHTML = list.length ? list.map(projectRow).join('')
+    : `<div class="empty-note">${state.projects.length ? 'No matching projects.' : 'No projects yet.'}</div>`;
+}
+function renderQuickList() {
+  const el = $('#quick-list');
+  if (!el) return;
+  el.innerHTML = state.quickTunnels.map(quickRow).join('');
+}
 
-  // Subscribe to Electron main process updates
-  window.portway.onStateUpdated((updatedProjects) => {
-    projects = updatedProjects;
-    renderAll();
+/* ---------- main views ---------- */
+function render() {
+  renderTitlebar();
+  renderBanner();
+  renderSidebar();
+  renderMain();
+}
+function renderMain() {
+  const main = $('#main');
+  if (state.view === 'ports') { main.classList.remove('flush'); main.innerHTML = portsHtml(); return; }
+  if (state.view === 'settings') { main.classList.remove('flush'); main.innerHTML = settingsHtml(); return; }
+  const p = selectedProject();
+  if (!p) { main.classList.add('flush'); main.innerHTML = emptyHtml(); return; }
+  main.classList.remove('flush');
+  main.innerHTML = projectHtml(p);
+  const logBody = $('#log-body');
+  if (logBody) logBody.scrollTop = logBody.scrollHeight;
+}
+
+function emptyHtml() {
+  return `<div class="empty">
+    <div class="arch big"></div>
+    <h1>Run it here. Share it anywhere.</h1>
+    <p>Point Portway at a project folder. It detects the stack, starts the dev server, and gives you a public link — no account, no deploy.</p>
+    <div class="drop" id="drop-zone" data-action="add-project" role="button" tabindex="0">
+      <div class="a">Drop a project folder here</div>
+      <div class="b">or click to browse · Next.js, Vite, Django, Flask, FastAPI, static sites &amp; more</div>
+    </div>
+    <div class="or">already running something?</div>
+    <div class="quick">
+      <input id="empty-quick-input" type="text" placeholder="port or localhost link — e.g. 3000" autocomplete="off">
+      <button class="btn primary" data-action="empty-quick-create" style="padding:12px 20px">Create tunnel</button>
+    </div>
+    <div class="stacks"><span>Auto-detects</span>${['Next.js', 'Vite', 'Astro', 'Django', 'FastAPI', 'Flask', '+ multi-service'].map((s) => `<span class="s">${s}</span>`).join('')}</div>
+  </div>`;
+}
+
+function tunnelOptsFor(p) {
+  if (!state.tunnelOpts[p.id]) {
+    state.tunnelOpts[p.id] = {
+      passwordEnabled: !!p.passwordEnabled,
+      password: p.password || '',
+      ownDomain: false
+    };
+  }
+  return state.tunnelOpts[p.id];
+}
+function tunnelPanelHtml(p) {
+  const opts = tunnelOptsFor(p);
+  if (p.tunnelStatus === 'connected' && p.tunnelUrl) {
+    const kind = p.tunnelKind === 'named' ? 'own domain' : 'quick tunnel · no account';
+    return `<section class="tunnel live">
+      <div class="tlabel"><span class="dot"></span>Public link — anyone with it can open this project
+        ${p.passwordEnabled ? '<span class="tag green">password protected</span>' : ''}
+        <span class="right">${kind}</span></div>
+      <div class="urlrow">
+        <div class="url">${prettyUrl(p.tunnelUrl)}</div><span class="sp"></span>
+        <button class="btn primary" data-action="copy" data-text="${esc(p.tunnelUrl)}">⧉ Copy link</button>
+        <button class="btn" data-action="open-share">▦ QR &amp; share</button>
+        <button class="btn danger" data-action="close-tunnel">Close tunnel</button>
+      </div>
+      <div class="flow"><span>localhost:${esc(p.port)}</span><span class="arr">→</span><span>cloudflared</span><span class="arr">→</span><span>internet</span>
+        <span class="sp"></span>
+        ${p.tunnelKind !== 'named' ? '<button data-action="new-link">new link ↻</button>' : ''}
+      </div>
+    </section>`;
+  }
+  if (p.tunnelStatus === 'connecting') {
+    return `<section class="tunnel">
+      <div class="tlabel"><span class="dot amber pulse"></span>Creating public link…</div>
+      <div class="urlrow"><span class="btn" style="pointer-events:none"><span class="spin"></span>Connecting to Cloudflare</span>
+      <span class="sp"></span><button class="btn danger" data-action="close-tunnel">Cancel</button></div>
+      <div class="flow"><span>localhost:${esc(p.port)}</span><span class="arr">→</span><span>cloudflared</span><span class="arr">→</span><span>internet</span></div>
+    </section>`;
+  }
+  const named = p.namedTunnel && p.namedTunnel.hostname;
+  return `<section class="tunnel">
+    <div class="tlabel"><span class="dot off"></span>No public link</div>
+    <div class="warn">Anyone with this link can open this project while the tunnel is open.</div>
+    <div class="opts">
+      <label class="switch"><button class="toggle ${opts.passwordEnabled ? 'on' : ''}" data-action="tunnel-pw-toggle" aria-label="Password protect"></button>Password protect</label>
+      ${opts.passwordEnabled ? `<span class="inline-field">
+        <input id="tunnel-pw" type="text" placeholder="password" value="${esc(opts.password)}" autocomplete="off">
+        <button class="btn sm" data-action="tunnel-pw-generate">Generate</button>
+      </span>` : ''}
+      <label class="switch"><button class="toggle ${opts.ownDomain ? 'on' : ''}" data-action="tunnel-domain-toggle" aria-label="Use my own domain"></button>Own domain${named ? ` <span class="mono" style="font-size:12px">${esc(p.namedTunnel.hostname)}</span>` : ''}</label>
+    </div>
+    ${opts.ownDomain && !named ? `<div class="warn">Set up your domain in <button class="linkbtn" data-action="configure" style="color:var(--amber2)">Configure → Own domain</button> first. Quick tunnel needs no account.</div>` : ''}
+    <div class="urlrow">
+      ${opts.ownDomain && named
+        ? '<button class="btn primary" data-action="start-named">Share on my domain</button>'
+        : `<button class="btn primary" data-action="create-tunnel" ${opts.ownDomain ? 'disabled' : ''}>Create public link</button>`}
+      ${!p.running ? '<span class="note">Project is stopped — start it first, or the link will have nothing to serve.</span>' : ''}
+    </div>
+  </section>`;
+}
+function factsHtml(p) {
+  const svc = (p.services || [])[0] || {};
+  const cmd = (p.services || []).map((s) => s.command).filter(Boolean).join('  ·  ') || '—';
+  const pids = (p.pids && p.pids.length ? p.pids : (p.services || []).map((s) => s.pid).filter(Boolean));
+  const proc = p.running && pids.length ? `PID ${pids.join(', ')}` : p.running ? 'running' : '—';
+  const procSub = p.running ? `${(p.services || []).filter((s) => s.running).length || (p.services || []).length} service${(p.services || []).length === 1 ? '' : 's'}` : 'not running';
+  return `<div class="facts">
+    <div class="fact"><div class="k">Local</div><div class="v mono">http://localhost:${esc(p.port)}</div>
+      <div class="sub"><button data-action="open-local">open in browser ↗</button></div></div>
+    <div class="fact"><div class="k">Command</div><div class="v mono" title="${esc(cmd)}">${esc(cmd)}</div>
+      <div class="sub">${esc(p.stack || 'detected')}${svc.name && (p.services || []).length > 1 ? ` · ${p.services.length} services` : ''}</div></div>
+    <div class="fact"><div class="k">Process</div><div class="v mono">${esc(proc)}</div><div class="sub">${esc(procSub)}</div></div>
+    <div class="fact"><div class="k">Requests via tunnel</div><div class="v">${esc(p.requestCount != null ? p.requestCount : 0)}</div>
+      <div class="sub">${p.tunnelStatus === 'connected' ? 'tunnel open' : 'tunnel closed'}</div></div>
+  </div>`;
+}
+function logsHtml(p) {
+  const chip = (f, label) => `<button class="chip ${state.logFilter === f ? 'on' : ''}" data-action="log-filter" data-filter="${f}">${label}</button>`;
+  const lines = (p.logs || []).filter(logMatches);
+  return `<section class="logs">
+    <div class="logshead"><span class="t">Output</span>
+      ${chip('all', 'All')}${chip('app', 'App')}${chip('tunnel', 'Tunnel')}${chip('errors', 'Errors')}
+      <span class="sp"></span>
+      <input class="logsearch" id="log-search" type="text" placeholder="⌕ Search logs" value="${esc(state.logSearch)}" autocomplete="off">
+      <button class="chip" data-action="export-logs">⤓ Export</button>
+      <button class="chip" data-action="clear-logs">Clear</button>
+    </div>
+    <div class="logbody" id="log-body">${lines.length ? lines.map(logLineHtml).join('') : '<div class="empty">No output yet. Start the project to see logs here.</div>'}</div>
+  </section>`;
+}
+function projectHtml(p) {
+  const meta = [`<span class="mono">${esc(p.path || '')}</span>`];
+  if (p.stack) meta.push(`<span>${esc(p.stack)}</span>`);
+  if (p.branch) meta.push(`<span>${esc(p.branch)} branch</span>`);
+  const up = p.running ? fmtUptime(p.startedAt) : null;
+  if (up) meta.push(`<span data-uptime="${esc(p.startedAt)}">${up}</span>`);
+  const busy = state.busy['run-' + p.id];
+  return `
+  <div class="headrow"><div style="min-width:0">
+    <h1><span class="name">${esc(p.name)}</span>
+      <span class="status ${p.running ? '' : 'off'}"><span class="dot ${p.running ? '' : 'off'}"></span>${p.running ? 'Running' : 'Stopped'}</span></h1>
+    <div class="meta">${meta.join('<span class="sep">·</span>')}</div>
+  </div>
+  <div class="hactions">
+    ${has('openInEditor') ? '<button class="btn" data-action="open-editor">⌘ Open in editor</button>' : ''}
+    <button class="btn" data-action="configure">⚙ Configure</button>
+    ${p.running
+      ? `<button class="btn danger" data-action="stop-project" ${busy ? 'disabled' : ''}>■ Stop</button>`
+      : `<button class="btn primary" data-action="start-project" ${busy ? 'disabled' : ''}>▶ Start</button>`}
+  </div></div>
+  ${tunnelPanelHtml(p)}
+  ${factsHtml(p)}
+  ${logsHtml(p)}`;
+}
+
+/* ----- running ports ----- */
+function badgeFor(item) {
+  const c = String(item.category || '').toLowerCase();
+  if (c.includes('mcp')) return '<span class="badge mcp">mcp server</span>';
+  if (c.includes('app') || c.includes('installed')) return '<span class="badge app">installed app</span>';
+  return '<span class="badge dev">dev server</span>';
+}
+function portRow(item, hiddenSection) {
+  const qt = state.quickTunnels.find((q) => Number(q.port) === Number(item.port) && q.tunnelStatus === 'connected' && q.tunnelUrl);
+  const connecting = state.quickTunnels.find((q) => Number(q.port) === Number(item.port) && q.tunnelStatus === 'connecting');
+  let action;
+  if (hiddenSection) {
+    action = `<button class="btn sm ghost" data-action="port-unhide" data-key="${esc(item.key || item.port)}">Unhide</button>`;
+  } else if (qt) {
+    action = `<button class="btn sm primary" data-action="copy" data-text="${esc(qt.tunnelUrl)}">⧉ Copy public link</button>
+      <button class="btn sm ghost" data-action="port-hide" data-key="${esc(item.key || item.port)}">Hide</button>`;
+  } else if (connecting) {
+    action = '<button class="btn sm" disabled><span class="spin"></span>Connecting…</button>';
+  } else {
+    action = `<button class="btn sm" data-action="port-tunnel" data-port="${esc(item.port)}">Create tunnel</button>
+      <button class="btn sm ghost" data-action="port-hide" data-key="${esc(item.key || item.port)}">Hide</button>`;
+  }
+  const name = hiddenSection
+    ? (item.processName || item.label || 'process')
+    : (item.label || item.processName || 'process');
+  return `<div class="trow">
+    <div class="port">:${esc(item.port)}</div>
+    <div class="who"><div class="a">${esc(name)} ${badgeFor(item)}</div>
+      <div class="b" title="${esc(item.commandLine || '')}">${esc(item.commandLine || item.processName || '')}${item.pid ? ` · PID ${esc(item.pid)}` : ''}</div></div>
+    <div class="rowacts">${action}</div>
+  </div>`;
+}
+function portsHtml() {
+  const { dev, hidden, showAll, loading, error } = state.ports;
+  const mainRows = showAll ? dev.concat(hidden) : dev;
+  return `
+  <div class="ptitle">Running ports</div>
+  <div class="psub">Dev servers on this PC. Installed apps and MCP servers are hidden automatically.</div>
+  <div class="toolbar">
+    <span class="chip on">Dev servers · ${dev.length}</span>
+    <span class="chip">All listening · ${dev.length + hidden.length}</span>
+    <span class="sp"></span>
+    <label class="switch">Show everything
+      <button class="toggle ${showAll ? 'on' : ''}" data-action="ports-show-all" aria-label="Show everything"></button></label>
+    <button class="btn sm" data-action="ports-rescan" ${loading ? 'disabled' : ''}>${loading ? '<span class="spin"></span>Scanning…' : '↻ Rescan'}</button>
+  </div>
+  ${error ? `<div class="err-text" style="margin-top:14px">${esc(error)}</div>` : ''}
+  <div class="table">
+    <div class="trow head"><div style="width:74px">Port</div><div style="flex:1">Process</div><div>Action</div></div>
+    ${mainRows.length ? mainRows.map((i) => portRow(i, showAll && hidden.includes(i))).join('')
+      : `<div class="trow"><div class="who"><div class="a" style="font-weight:400;color:var(--mut)">${loading ? 'Scanning…' : 'No dev servers found. Start one, then rescan.'}</div></div></div>`}
+  </div>
+  ${!showAll && hidden.length ? `
+  <div class="toolbar" style="margin-top:26px">
+    <span class="section-label">Hidden — not dev servers · ${hidden.length}</span>
+    <span class="sp"></span><span class="note">unhidden apps are remembered</span>
+  </div>
+  <div class="table">${hidden.map((i) => portRow(i, true)).join('')}</div>` : ''}`;
+}
+async function scanPorts() {
+  state.ports.loading = true;
+  state.ports.error = null;
+  if (state.view === 'ports') renderMain();
+  try {
+    const res = await call('scanActivePorts');
+    if (Array.isArray(res)) { // legacy shape
+      state.ports.dev = res.map((r) => typeof r === 'object' ? r : { port: r });
+      state.ports.hidden = [];
+    } else if (res) {
+      state.ports.dev = res.dev || [];
+      state.ports.hidden = res.hidden || [];
+    }
+    state.ports.scanned = true;
+  } catch (e) {
+    state.ports.error = errMsg(e);
+  }
+  state.ports.loading = false;
+  renderTitlebar(); renderSidebar();
+  if (state.view === 'ports') renderMain();
+}
+
+/* ----- settings ----- */
+function switchRow(title, desc, on, action, extra) {
+  return `<div class="optrow"><div><div class="a">${title}</div>${desc ? `<div class="b">${desc}</div>` : ''}</div>
+    <span class="sp"></span>${extra || ''}
+    <button class="toggle ${on ? 'on' : ''}" data-action="${action}" aria-label="${esc(title)}"></button></div>`;
+}
+function progressHtml(prog, busyLabel) {
+  if (!prog && !busyLabel) return '';
+  const pct = prog && typeof prog.percent === 'number' ? Math.max(0, Math.min(100, prog.percent)) : null;
+  const msg = (prog && (prog.message || prog.stage || prog.status)) || busyLabel || '';
+  return `<div style="padding:4px 0 12px">
+    ${msg ? `<div class="note">${esc(msg)}${pct != null ? ` · ${Math.round(pct)}%` : ''}</div>` : ''}
+    <div class="progress ${pct == null ? 'indet' : ''}"><i style="width:${pct == null ? 40 : pct}%"></i></div></div>`;
+}
+function settingsHtml() {
+  const tabs = [
+    ['general', 'General'], ['cloudflared', 'cloudflared'], ['ports', 'Ports & scanning'],
+    ['appearance', 'Appearance'], ['updates', 'Updates'], ['about', 'About']
+  ];
+  const v = state.version ? `v${String(state.version).replace(/^v/, '')}` : '';
+  return `
+  <div class="ptitle">Settings</div>
+  <div class="psub">Portway ${esc(v)} · MIT · built by Vineet Singh</div>
+  <div class="setgrid">
+    <div class="setnav">${tabs.map(([id, label]) =>
+      `<button class="n ${state.settingsTab === id ? 'sel' : ''}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join('')}
+    </div>
+    <div class="setmain">${settingsTabHtml()}</div>
+  </div>`;
+}
+function settingsTabHtml() {
+  const s = state.settings;
+  switch (state.settingsTab) {
+    case 'general':
+      return `<div class="setcard"><div class="ch">Behaviour</div>
+        ${switchRow('Keep running in system tray', 'Closing the window keeps projects and tunnels alive.', !!s.tray, 'set-tray')}
+        ${switchRow('Start with Windows', 'Launch Portway minimised when you sign in.', !!s.startWithWindows, 'set-startup')}
+      </div>`;
+    case 'cloudflared': return cfSettingsHtml();
+    case 'ports': {
+      const hiddenApps = s.hiddenApps || [];
+      const rows = hiddenApps.map((h) => {
+        const key = typeof h === 'string' ? h : (h.key || h.name || h.label || '');
+        const label = typeof h === 'string' ? h : (h.label || h.name || h.key || '');
+        return `<div class="hrow"><span class="mono">${esc(label)}</span>
+          <button class="btn sm ghost" data-action="settings-unhide" data-key="${esc(key)}">Unhide</button></div>`;
+      }).join('');
+      return `<div class="setcard"><div class="ch">Ports &amp; scanning</div>
+        ${switchRow('Hide installed apps &amp; MCP servers', 'Running ports shows dev servers only.', !!s.hideNonDevPorts, 'set-hide-nondev')}
+        <div class="optrow"><div><div class="a">Hidden apps</div>
+          <div class="b">${hiddenApps.length} remembered. Unhide to show one in Running ports again.</div></div>
+          <span class="sp"></span><button class="btn sm" data-action="goto" data-view="ports">Open Running ports</button></div>
+        ${hiddenApps.length ? `<div class="hidden-list">${rows}</div>` : ''}
+      </div>`;
+    }
+    case 'appearance': {
+      const seg = (id, label) => `<button class="${(s.theme || 'dark') === id ? 'on' : ''}" data-action="set-theme" data-theme="${id}">${label}</button>`;
+      return `<div class="setcard"><div class="ch">Appearance</div>
+        <div class="optrow"><div><div class="a">Theme</div><div class="b">Dark, light, or follow Windows.</div></div>
+        <span class="sp"></span><span class="seg">${seg('dark', 'Dark')}${seg('light', 'Light')}${seg('system', 'System')}</span></div>
+      </div>`;
+    }
+    case 'updates': return updatesHtml();
+    case 'about':
+      return `<div class="setcard"><div class="ch">About</div>
+        <div class="optrow"><div><div class="a">Portway ${state.version ? esc('v' + String(state.version).replace(/^v/, '')) : ''}</div>
+          <div class="b">Run local projects and share them through Cloudflare Tunnels.</div></div></div>
+        <div class="optrow"><div><div class="a">License</div><div class="b">MIT</div></div></div>
+        <div class="optrow"><div><div class="a">Author</div><div class="b">Vineet Singh</div></div></div>
+        <div class="optrow"><div><div class="a">Links</div><div class="b">Source code and website.</div></div>
+          <span class="sp"></span>
+          <button class="btn sm" data-action="open-external" data-url="${GITHUB_URL}">GitHub ↗</button>
+          <button class="btn sm" data-action="open-external" data-url="${SITE_URL}">Website ↗</button></div>
+        <div class="optrow"><div><div class="b">Portway is not affiliated with Cloudflare. cloudflared is a Cloudflare product; tunnels run under Cloudflare's terms.</div></div></div>
+      </div>`;
+    default: return '';
+  }
+}
+function cfSettingsHtml() {
+  const cf = state.cf;
+  const st = cf.status;
+  let statusRow;
+  if (!st) {
+    statusRow = `<div class="optrow"><div><div class="a">Checking…</div></div></div>`;
+  } else if (st.installed) {
+    statusRow = `<div class="optrow"><div>
+      <div class="a"><span class="dot" style="margin-right:8px"></span>Installed and ready</div>
+      <div class="b mono">${esc(st.path || '')}${st.version ? ` · ${esc(st.version)}` : ''} · ${st.managed ? 'managed by Portway' : 'system install'}</div></div>
+      <span class="sp"></span>
+      <button class="btn sm" data-action="cf-check-update" ${cf.busy ? 'disabled' : ''}>${cf.busy === 'check' ? '<span class="spin"></span>Checking…' : 'Check for update'}</button>
+      ${cf.check && cf.check.updateAvailable ? `<button class="btn sm primary" data-action="cf-update" ${cf.busy ? 'disabled' : ''}>Update to ${esc(cf.check.latestVersion || '')}</button>` : ''}
+    </div>
+    ${cf.check && !cf.check.updateAvailable ? '<div class="note" style="padding-bottom:10px">cloudflared is up to date.</div>' : ''}`;
+  } else {
+    statusRow = `<div class="optrow"><div>
+      <div class="a"><span class="dot red" style="margin-right:8px"></span>Not installed</div>
+      <div class="b">cloudflared creates your public links. Portway can install it for you.</div></div>
+      <span class="sp"></span>
+      <button class="btn sm primary" data-action="cf-install" ${cf.busy ? 'disabled' : ''}>${cf.busy === 'install' ? '<span class="spin"></span>Installing…' : 'Install cloudflared'}</button>
+    </div>`;
+  }
+  return `<div class="setcard"><div class="ch">cloudflared</div>
+    ${statusRow}
+    ${cf.busy === 'install' || cf.busy === 'update' ? progressHtml(cf.progress, cf.busy === 'install' ? 'Installing cloudflared…' : 'Updating cloudflared…') : ''}
+    ${cf.error ? `<div class="err-text" style="padding:6px 0 10px">${esc(cf.error)}</div>` : ''}
+    ${switchRow('Install automatically if missing', 'Download cloudflared on first launch so Share just works.', !!state.settings.autoInstallCloudflared, 'set-auto-install')}
+    <div class="optrow"><div><div class="a">Install manually</div>
+      <div class="b">If the automatic install fails, run this in a terminal, then restart Portway.</div></div></div>
+    <div class="codebox" style="margin-bottom:12px"><span>${WINGET_CMD}</span><span class="sp"></span>
+      <button class="btn sm" data-action="copy" data-text="${WINGET_CMD}">Copy</button></div>
+  </div>`;
+}
+function updatesHtml() {
+  const u = state.update;
+  const r = u.result;
+  const last = state.settings.lastUpdateCheck
+    ? new Date(state.settings.lastUpdateCheck).toLocaleString() : 'never';
+  let body = '';
+  if (u.error) body += `<div class="err-text" style="padding:6px 0 10px">${esc(u.error)}</div>`;
+  if (r && !r.updateAvailable && !u.checking) {
+    body += `<div class="optrow"><div><div class="a"><span class="dot" style="margin-right:8px"></span>You're up to date</div>
+      <div class="b">Portway ${esc(r.currentVersion || state.version || '')} is the latest version.</div></div></div>`;
+  }
+  if (r && r.updateAvailable) {
+    body += `<div class="optrow"><div><div class="a">Portway ${esc(r.latestVersion || '')} is available</div>
+      <div class="b">You're on ${esc(r.currentVersion || state.version || '')}.</div></div>
+      <span class="sp"></span>
+      ${u.downloaded
+        ? '<button class="btn sm primary" data-action="update-open">Open downloaded update</button>'
+        : `<button class="btn sm primary" data-action="update-download" ${u.downloading ? 'disabled' : ''}>${u.downloading ? '<span class="spin"></span>Downloading…' : 'Download update'}</button>`}
+      ${r.releaseUrl ? `<button class="btn sm" data-action="open-external" data-url="${esc(r.releaseUrl)}">Release notes ↗</button>` : ''}
+    </div>
+    ${u.downloading ? progressHtml(u.progress, 'Downloading update…') : ''}
+    ${r.notes ? `<div class="notes-box">${esc(String(r.notes).slice(0, 2000))}</div>` : ''}`;
+  }
+  return `<div class="setcard"><div class="ch">Updates</div>
+    <div class="optrow"><div><div class="a">Current version</div>
+      <div class="b mono">${esc(state.version ? 'v' + String(state.version).replace(/^v/, '') : '—')}</div></div>
+      <span class="sp"></span>
+      <button class="btn sm" data-action="update-check" ${u.checking ? 'disabled' : ''}>${u.checking ? '<span class="spin"></span>Checking…' : 'Check for updates'}</button></div>
+    ${body}
+    <div class="optrow"><div><div class="b">Last checked: ${esc(last)}</div></div></div>
+  </div>`;
+}
+
+/* ---------- modals ---------- */
+function renderModal() {
+  const root = $('#modal-root');
+  if (!state.modal) { root.innerHTML = ''; return; }
+  const m = state.modal;
+  let inner = '';
+  if (m.type === 'configure') inner = configureHtml();
+  else if (m.type === 'share') inner = shareHtml();
+  else if (m.type === 'cf-prompt') inner = cfPromptHtml();
+  else if (m.type === 'public-confirm') inner = publicConfirmHtml();
+  root.innerHTML = `<div class="scrim" data-action="scrim">${inner}</div>`;
+  const focusEl = root.querySelector('[data-autofocus]') || root.querySelector('input');
+  if (focusEl && m.type !== 'share') focusEl.focus();
+}
+function closeModal() {
+  state.modal = null;
+  state.configure = null;
+  state.share = null;
+  renderModal();
+}
+
+/* ----- configure ----- */
+function envToText(env) {
+  if (!env) return '';
+  if (typeof env === 'string') return env;
+  return Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n');
+}
+function envFromText(text, original) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (typeof original === 'string') return lines.join('\n');
+  const obj = {};
+  for (const line of lines) {
+    const i = line.indexOf('=');
+    if (i > 0) obj[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return obj;
+}
+function openConfigure(mode, data) {
+  state.configure = {
+    mode,
+    id: mode === 'edit' ? data.id : null,
+    name: data.name || '',
+    path: data.path || '',
+    stack: data.stack || '',
+    port: data.port || 3000,
+    restartOnCrash: !!data.restartOnCrash,
+    services: (Array.isArray(data.services) && data.services.length ? data.services : [{ name: 'App', command: 'npm run dev', cwd: '', env: {} }])
+      .map((s) => ({ id: s.id, name: s.name || '', command: s.command || '', cwd: s.cwd || '', envText: envToText(s.env), envOriginal: s.env, running: s.running })),
+    named: {
+      name: (data.namedTunnel && data.namedTunnel.name) || '',
+      hostname: (data.namedTunnel && data.namedTunnel.hostname) || '',
+      configured: !!(data.namedTunnel && data.namedTunnel.hostname),
+      login: null, busy: null, error: null, status: null, output: []
+    },
+    error: null
+  };
+  state.modal = { type: 'configure' };
+  renderModal();
+  refreshCfLogin();
+}
+function readConfigureDom() {
+  const c = state.configure;
+  if (!c) return;
+  const get = (id) => { const el = $(id); return el ? el.value : undefined; };
+  if (get('#cfg-name') !== undefined) c.name = get('#cfg-name');
+  if (get('#cfg-stack') !== undefined) c.stack = get('#cfg-stack');
+  if (get('#cfg-port') !== undefined) c.port = get('#cfg-port');
+  if (get('#cfg-named-name') !== undefined) c.named.name = get('#cfg-named-name');
+  if (get('#cfg-named-host') !== undefined) c.named.hostname = get('#cfg-named-host');
+  $$('.svc-row').forEach((row, i) => {
+    if (!c.services[i]) return;
+    c.services[i].name = row.querySelector('.svc-name').value;
+    c.services[i].command = row.querySelector('.svc-command').value;
+    c.services[i].cwd = row.querySelector('.svc-cwd').value;
+    c.services[i].envText = row.querySelector('.svc-env').value;
   });
+}
+function configureHtml() {
+  const c = state.configure;
+  const isEdit = c.mode === 'edit';
+  const svcRows = c.services.map((s, i) => `
+    <div class="svc svc-row">
+      <div class="sh"><span class="dot ${s.running ? '' : 'off'}"></span>
+        <span>${esc(s.name || `Service ${i + 1}`)}</span>
+        ${i === 0 ? '<span class="tag">detected</span>' : ''}
+        <span class="sp"></span>
+        ${has('pickFile') ? `<button class="linkbtn" data-action="cfg-pick-file" data-index="${i}">pick file</button>` : ''}
+        <button class="linkbtn danger" data-action="cfg-remove-service" data-index="${i}">remove</button>
+      </div>
+      <div class="frow">
+        <div class="field"><label>Service name</label>
+          <div class="finput"><input class="svc-name" value="${esc(s.name)}" placeholder="Web"></div></div>
+        <div class="field" style="flex:2"><label>Start command</label>
+          <div class="finput mono"><input class="svc-command" value="${esc(s.command)}" placeholder="npm run dev"></div></div>
+      </div>
+      <div class="field"><label>Working folder (relative, optional)</label>
+        <div class="finput mono"><input class="svc-cwd" value="${esc(s.cwd)}" placeholder="project root"></div></div>
+      <div class="field"><label>Environment variables</label>
+        <div class="finput"><textarea class="svc-env" placeholder="KEY=VALUE — one per line">${esc(s.envText)}</textarea></div></div>
+    </div>`).join('');
+  const n = c.named;
+  const loginLine = n.login == null ? 'Checking Cloudflare login…'
+    : n.login.loggedIn ? `Logged in${n.login.account ? ` · ${esc(n.login.account)}` : ''}`
+    : 'Not logged in to Cloudflare';
+  return `<div class="modal" role="dialog" aria-modal="true">
+    <div class="mh"><div><h2>${isEdit ? `Configure ${esc(c.name)}` : 'Add project'}</h2>
+      <div class="msub">${c.stack ? `Detected as ${esc(c.stack)} · ` : ''}changes apply on next start</div></div>
+      <button class="x" data-action="close-modal" aria-label="Close">✕</button></div>
+    <div class="mb">
+      <div class="field"><label>Project folder</label>
+        <div class="finput mono"><input id="cfg-path" readonly value="${esc(c.path)}">
+        ${!isEdit ? '<button class="hint" data-action="cfg-browse">Browse…</button>' : ''}</div></div>
+      <div class="frow">
+        <div class="field"><label>Project name</label>
+          <div class="finput"><input id="cfg-name" data-autofocus value="${esc(c.name)}"></div></div>
+        <div class="field"><label>Stack</label>
+          <div class="finput"><input id="cfg-stack" value="${esc(c.stack)}" placeholder="Next.js, Django…"></div></div>
+        <div class="field" style="flex:0 0 130px"><label>Port</label>
+          <div class="finput mono"><input id="cfg-port" type="number" min="1" max="65535" value="${esc(c.port)}"></div></div>
+      </div>
+      <div class="subhead">Services</div>
+      ${svcRows}
+      <div style="margin-top:11px"><button class="btn sm" data-action="cfg-add-service">＋ Add service</button></div>
+      <div class="optrow" style="margin-top:10px"><div><div class="a">Restart on crash</div>
+        <div class="b">Bring the service and its tunnel back automatically.</div></div>
+        <span class="sp"></span>
+        <button class="toggle ${c.restartOnCrash ? 'on' : ''}" data-action="cfg-restart-toggle" aria-label="Restart on crash"></button></div>
+      <div class="subhead">Own domain (named tunnel)</div>
+      <div class="optrow" style="border-top:none;padding-top:6px"><div>
+        <div class="a">Cloudflare login</div><div class="b">${loginLine}</div></div>
+        <span class="sp"></span>
+        ${n.login && n.login.loggedIn
+          ? '<span class="tag green">logged in</span>'
+          : `<button class="btn sm" data-action="named-login" ${n.busy ? 'disabled' : ''}>${n.busy === 'login' ? '<span class="spin"></span>Waiting for browser…' : 'Log in to Cloudflare'}</button>`}
+      </div>
+      <div class="frow">
+        <div class="field"><label>Tunnel name</label>
+          <div class="finput mono"><input id="cfg-named-name" value="${esc(n.name)}" placeholder="my-project"></div></div>
+        <div class="field"><label>Hostname</label>
+          <div class="finput mono"><input id="cfg-named-host" value="${esc(n.hostname)}" placeholder="dev.example.com"></div></div>
+      </div>
+      ${n.error ? `<div class="err-text" style="margin-top:12px">${esc(n.error)}</div>` : ''}
+      ${n.status ? `<div class="note" style="margin-top:12px;color:var(--green)">${esc(n.status)}</div>` : ''}
+      ${n.output.length ? `<div class="codebox" style="margin-top:12px;white-space:pre-wrap">${esc(n.output.slice(-6).join('\n'))}</div>` : ''}
+      <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
+        <button class="btn sm" data-action="named-setup" ${n.busy || !isEdit ? 'disabled' : ''} title="${isEdit ? '' : 'Save the project first'}">
+          ${n.busy === 'setup' ? '<span class="spin"></span>Setting up…' : 'Set up own domain'}</button>
+        ${n.configured && isEdit ? `<button class="btn sm primary" data-action="named-start-from-cfg">Share on my domain</button>
+        <button class="btn sm danger" data-action="named-stop">Stop named tunnel</button>` : ''}
+        ${!isEdit ? '<span class="note">Save the project first, then set up your domain here.</span>' : ''}
+      </div>
+      ${c.error ? `<div class="err-text" style="margin-top:14px">${esc(c.error)}</div>` : ''}
+    </div>
+    <div class="mf">
+      ${isEdit ? '<button class="btn ghost" data-action="cfg-remove-project" style="color:var(--red)">Remove from Portway</button>' : '<span class="note">Saved per project · stored locally</span>'}
+      <span class="sp"></span>
+      <button class="btn ghost" data-action="close-modal">Cancel</button>
+      ${isEdit
+        ? '<button class="btn primary" data-action="cfg-save">Save changes</button>'
+        : '<button class="btn" data-action="cfg-save">Add project</button><button class="btn primary" data-action="cfg-save-run">Add &amp; start</button>'}
+    </div>
+  </div>`;
+}
+async function refreshCfLogin() {
+  if (!has('cfLoginStatus')) { if (state.configure) state.configure.named.login = { loggedIn: false }; return; }
+  try {
+    const res = await call('cfLoginStatus');
+    const login = typeof res === 'boolean' ? { loggedIn: res } : (res || { loggedIn: false });
+    if (state.configure) {
+      state.configure.named.login = login;
+      if (state.modal && state.modal.type === 'configure') { readConfigureDom(); renderModal(); }
+    }
+  } catch (e) { /* leave as checking */ }
+}
+async function saveConfigure(autoRun) {
+  readConfigureDom();
+  const c = state.configure;
+  const name = c.name.trim();
+  const port = parseInt(c.port, 10);
+  if (!name) { c.error = 'Give the project a name.'; renderModal(); return; }
+  if (!port || port < 1 || port > 65535) { c.error = 'Port must be between 1 and 65535.'; renderModal(); return; }
+  const services = c.services
+    .filter((s) => s.command.trim())
+    .map((s, i) => ({
+      id: s.id || `svc-${Date.now()}-${i}`,
+      name: s.name.trim() || `Service ${i + 1}`,
+      command: s.command.trim(),
+      cwd: s.cwd.trim(),
+      env: envFromText(s.envText, s.envOriginal)
+    }));
+  if (!services.length) { c.error = 'Add at least one service with a start command.'; renderModal(); return; }
+  const namedTunnel = (c.named.name.trim() || c.named.hostname.trim())
+    ? { name: c.named.name.trim(), hostname: c.named.hostname.trim() } : null;
+  const data = {
+    name, path: c.path, stack: c.stack.trim() || 'Local Project', port,
+    services, restartOnCrash: c.restartOnCrash, namedTunnel
+  };
+  try {
+    if (c.mode === 'edit') {
+      await call('updateProject', { id: c.id, ...data });
+      toast(`Updated ${name}`);
+    } else {
+      const added = await call('addProject', { ...data, autoRun: !!autoRun });
+      if (added && added.id) state.selectedId = added.id;
+      state.view = 'project';
+      toast(autoRun ? `Added and started ${name}` : `Added ${name}`);
+    }
+    closeModal();
+    await refreshProjects();
+  } catch (e) {
+    c.error = errMsg(e);
+    renderModal();
+  }
+}
 
-  window.portway.onLogAppended(({ projectId, lines }) => {
-    const p = projects.find((item) => item.id === projectId);
-    if (p) {
-      p.logs = [...(p.logs || []), ...lines].slice(-250);
-      if (activeId === projectId) {
-        renderLogs(p);
-      }
+/* ----- share sheet ----- */
+async function openShare(ctx) {
+  state.share = {
+    url: ctx.url, title: ctx.title || 'project', projectId: ctx.projectId || null,
+    qr: null, qrError: null,
+    passwordEnabled: !!ctx.passwordEnabled, password: ctx.password || '',
+    protectedNow: !!ctx.passwordEnabled, busy: null, error: null
+  };
+  state.modal = { type: 'share' };
+  renderModal();
+  if (has('qrCode')) {
+    try {
+      const res = await call('qrCode', ctx.url);
+      state.share.qr = typeof res === 'string' ? res : (res && (res.dataUrl || res.url));
+    } catch (e) { state.share.qrError = errMsg(e); }
+    if (state.modal && state.modal.type === 'share') renderModal();
+  }
+}
+function shareHtml() {
+  const s = state.share;
+  const p = s.projectId ? state.projects.find((x) => x.id === s.projectId) : null;
+  const tunnelRunning = !!(p && p.tunnelStatus === 'connected');
+  const needsRecreate = tunnelRunning && s.passwordEnabled && !s.protectedNow;
+  return `<div class="modal wide" role="dialog" aria-modal="true">
+    <div class="mh"><div><h2>Share ${esc(s.title)}</h2>
+      <div class="msub">Scan to open on your phone, or send the link to anyone.</div></div>
+      <button class="x" data-action="close-modal" aria-label="Close">✕</button></div>
+    <div class="mb"><div class="sharewrap">
+      <div class="qr">${s.qr ? `<img src="${esc(s.qr)}" alt="QR code for ${esc(s.url)}">`
+        : s.qrError ? 'QR unavailable' : 'Generating QR…'}</div>
+      <div class="share-side">
+        <div class="field"><label>Public link</label>
+          <div class="finput mono"><input readonly value="${esc(s.url)}">
+          <button class="hint" data-action="copy" data-text="${esc(s.url)}" style="color:var(--amber2);font-weight:700">Copy</button></div></div>
+        <div class="share-btns">
+          <button class="btn sm" data-action="share-via" data-via="whatsapp">WhatsApp</button>
+          <button class="btn sm" data-action="share-via" data-via="telegram">Telegram</button>
+          <button class="btn sm" data-action="share-via" data-via="email">Email</button>
+        </div>
+        <div class="optrow" style="margin-top:8px"><div><div class="a">Password protect</div>
+          <div class="b">Visitors enter a password before the project loads.${tunnelRunning && !s.protectedNow ? ' Applies when the tunnel restarts.' : ''}</div></div>
+          <span class="sp"></span>
+          <button class="toggle ${s.passwordEnabled ? 'on' : ''}" data-action="share-pw-toggle" aria-label="Password protect"></button></div>
+        ${s.passwordEnabled ? `<div class="inline-field" style="margin-top:4px">
+          <input id="share-pw" type="text" placeholder="password" value="${esc(s.password)}" autocomplete="off" style="flex:1">
+          <button class="btn sm" data-action="share-pw-generate">Generate</button>
+          <button class="btn sm" data-action="share-pw-copy">Copy</button>
+        </div>
+        ${needsRecreate ? `<div style="margin-top:12px"><button class="btn sm primary" data-action="share-recreate-pw" ${s.busy ? 'disabled' : ''}>
+          ${s.busy ? '<span class="spin"></span>Recreating…' : 'Restart tunnel with password'}</button>
+          <span class="note" style="margin-left:8px">The link will change.</span></div>` : ''}` : ''}
+        <div class="optrow"><div><div class="a">Auto-close</div>
+          <div class="b">The tunnel closes when the project stops or you close it here. Quick-tunnel links stop working after that.</div></div></div>
+        ${s.error ? `<div class="err-text" style="margin-top:10px">${esc(s.error)}</div>` : ''}
+      </div>
+    </div></div>
+    <div class="mf"><span class="note">⚠ Anyone with this link can reach your dev server while it's open.</span>
+      <span class="sp"></span>
+      ${tunnelRunning ? '<button class="btn danger" data-action="share-close-tunnel">Close tunnel</button>' : ''}
+      <button class="btn primary" data-action="close-modal">Done</button></div>
+  </div>`;
+}
+
+/* ----- cloudflared prompt / public-link confirm ----- */
+function cfPromptHtml() {
+  const cf = state.cf;
+  return `<div class="modal narrow" role="dialog" aria-modal="true">
+    <div class="mh"><div><div class="arch" style="margin-bottom:14px"></div>
+      <h2>Install cloudflared</h2>
+      <div class="msub">Public links run through Cloudflare's tunnel tool, cloudflared. It's a one-time install — no account needed for quick tunnels.</div></div></div>
+    <div class="mb">
+      ${cf.busy === 'install' ? progressHtml(cf.progress, 'Installing cloudflared…') : ''}
+      ${cf.error ? `<div class="err-text" style="margin-bottom:12px">${esc(cf.error)}</div>` : ''}
+      <div class="note" style="margin-bottom:8px">Or install it yourself:</div>
+      <div class="codebox"><span>${WINGET_CMD}</span><span class="sp"></span>
+        <button class="btn sm" data-action="copy" data-text="${WINGET_CMD}">Copy</button></div>
+    </div>
+    <div class="mf"><button class="btn ghost" data-action="cf-prompt-dismiss">Not now</button>
+      <span class="sp"></span>
+      <button class="btn primary" data-action="cf-install" ${cf.busy ? 'disabled' : ''}>
+        ${cf.busy === 'install' ? '<span class="spin"></span>Installing…' : 'Install cloudflared'}</button></div>
+  </div>`;
+}
+function publicConfirmHtml() {
+  return `<div class="modal narrow" role="dialog" aria-modal="true">
+    <div class="mh"><div><h2>Create a public link?</h2>
+      <div class="msub">Anyone with the link can open this project from the internet while the tunnel is open — including anything your dev server exposes. Close the tunnel when you're done, and use a password for anything sensitive.</div></div></div>
+    <div class="mf"><button class="btn ghost" data-action="close-modal">Cancel</button>
+      <span class="sp"></span>
+      <button class="btn primary" data-action="public-confirm-yes">Create public link</button></div>
+  </div>`;
+}
+function gatePublicLink(action) {
+  if (state.settings.publicLinkConfirmed) { action(); return; }
+  state.pendingPublicAction = action;
+  state.modal = { type: 'public-confirm' };
+  renderModal();
+}
+function handleTunnelError(e) {
+  const msg = errMsg(e);
+  if (/cloudflared/i.test(msg)) {
+    state.cf.error = null;
+    state.modal = { type: 'cf-prompt' };
+    renderModal();
+    refreshCfStatus();
+  } else {
+    toast(msg);
+  }
+}
+
+/* ---------- command palette ---------- */
+function paletteActions() {
+  const p = selectedProject();
+  const acts = [
+    { label: 'Add project…', hint: 'folder', run: () => addProjectFlow() },
+    { label: 'Go to running ports', hint: 'ports', run: () => { state.view = 'ports'; render(); scanPorts(); } },
+    { label: 'Rescan ports', hint: 'ports', run: () => { state.view = 'ports'; render(); scanPorts(); } },
+    { label: 'Go to settings', hint: 'settings', run: () => { state.view = 'settings'; render(); } },
+    { label: 'Quick tunnel for a port…', hint: 'tunnel', run: () => {
+        const input = $('#side-quick-input') || $('#empty-quick-input');
+        if (input) input.focus(); else { state.view = 'ports'; render(); scanPorts(); }
+      } }
+  ];
+  if (p) {
+    acts.push(p.running
+      ? { label: `Stop ${p.name}`, hint: 'project', run: () => toggleRun(p, false) }
+      : { label: `Start ${p.name}`, hint: 'project', run: () => toggleRun(p, true) });
+    acts.push({ label: `Configure ${p.name}`, hint: 'project', run: () => openConfigure('edit', p) });
+    if (p.tunnelStatus === 'connected' && p.tunnelUrl) {
+      acts.push({ label: 'Copy public link', hint: hostOf(p.tunnelUrl), run: () => copyWithFeedback(p.tunnelUrl) });
+      acts.push({ label: 'QR & share', hint: 'tunnel', run: () => openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordEnabled, password: p.password }) });
+      acts.push({ label: 'Close tunnel', hint: 'tunnel', run: () => closeTunnel(p) });
+    } else {
+      acts.push({ label: `Create public link for ${p.name}`, hint: 'tunnel', run: () => createProjectTunnel(p) });
+    }
+  }
+  state.projects.forEach((proj) => {
+    if (!p || proj.id !== p.id) {
+      acts.push({ label: `Open ${proj.name}`, hint: `:${proj.port}`, run: () => { state.selectedId = proj.id; state.view = 'project'; render(); } });
     }
   });
+  return acts;
+}
+function fuzzyMatch(query, text) {
+  const q = query.toLowerCase().replace(/\s+/g, '');
+  const t = text.toLowerCase();
+  let i = 0;
+  for (const ch of t) { if (ch === q[i]) i++; if (i === q.length) return true; }
+  return q.length === 0;
+}
+function openPalette() {
+  state.palette = { query: '', index: 0, items: paletteActions() };
+  renderPalette();
+  const input = $('#palette-input');
+  if (input) input.focus();
+}
+function closePalette() { state.palette = null; $('#palette-root').innerHTML = ''; }
+function renderPalette() {
+  const root = $('#palette-root');
+  if (!state.palette) { root.innerHTML = ''; return; }
+  const items = state.palette.items;
+  root.innerHTML = `<div class="palette-scrim" data-action="palette-scrim"><div class="palette">
+    <input id="palette-input" type="text" placeholder="Type a command…" value="${esc(state.palette.query)}" autocomplete="off">
+    <div class="items">${items.length
+      ? items.map((a, i) => `<button class="item ${i === state.palette.index ? 'sel' : ''}" data-action="palette-run" data-index="${i}">
+          <span>${esc(a.label)}</span><span class="hint">${esc(a.hint || '')}</span></button>`).join('')
+      : '<div class="none">No matching commands</div>'}
+    </div></div></div>`;
+}
 
-  // Quick Tunnel & Active Ports rendering
-  function renderActivePorts() {
-    if (!activePorts.length) {
-      activePortsListEl.innerHTML =
-        '<span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No active local servers detected</span>';
-      return;
+/* ---------- actions / flows ---------- */
+async function refreshProjects() {
+  try {
+    const list = await call('listProjects');
+    if (Array.isArray(list)) state.projects = list;
+  } catch (e) { /* keep current */ }
+  if (!state.projects.find((p) => p.id === state.selectedId)) {
+    state.selectedId = state.projects.length ? state.projects[0].id : null;
+  }
+  render();
+}
+async function refreshQuickTunnels() {
+  try {
+    const list = await call('listQuickTunnels');
+    if (Array.isArray(list)) state.quickTunnels = list;
+  } catch (e) { /* keep */ }
+  renderTitlebar(); renderSidebar();
+  if (state.view === 'ports') renderMain();
+}
+async function refreshCfStatus() {
+  if (!has('cloudflaredStatus')) return null;
+  try {
+    state.cf.status = await call('cloudflaredStatus');
+  } catch (e) { state.cf.status = { installed: false }; }
+  renderTitlebar(); renderSidebar();
+  if (state.view === 'settings' && state.settingsTab === 'cloudflared') renderMain();
+  return state.cf.status;
+}
+async function addProjectFlow() {
+  try {
+    const detected = await call('pickFolder');
+    if (!detected) return;
+    openConfigure('add', detected);
+  } catch (e) { toast(errMsg(e)); }
+}
+async function toggleRun(p, start) {
+  state.busy['run-' + p.id] = true;
+  renderMain();
+  try {
+    await call(start ? 'startProject' : 'stopProject', p.id);
+  } catch (e) { toast(errMsg(e)); }
+  state.busy['run-' + p.id] = false;
+  await refreshProjects();
+}
+function createProjectTunnel(p) {
+  const opts = tunnelOptsFor(p);
+  gatePublicLink(async () => {
+    try {
+      await call('createTunnel', p.id, {
+        passwordEnabled: !!opts.passwordEnabled,
+        password: opts.passwordEnabled ? opts.password : undefined
+      });
+    } catch (e) { handleTunnelError(e); }
+    await refreshProjects();
+  });
+}
+async function closeTunnel(p) {
+  try {
+    if (p.tunnelKind === 'named' && has('stopNamedTunnel')) await call('stopNamedTunnel', p.id);
+    else await call('terminateTunnel', p.id);
+  } catch (e) { toast(errMsg(e)); }
+  await refreshProjects();
+}
+function createQuick(input, options) {
+  const value = String(input || '').trim();
+  if (!value) { toast('Enter a port or localhost link'); return; }
+  gatePublicLink(async () => {
+    try {
+      await call('createQuickTunnel', value, options || {});
+    } catch (e) { handleTunnelError(e); }
+    await refreshQuickTunnels();
+    if (!state.projects.length) render();
+  });
+}
+async function generatePasswordInto(apply) {
+  let pw = null;
+  try { pw = await call('generatePassword'); } catch (e) { /* fallback below */ }
+  if (!pw || typeof pw !== 'string') {
+    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    pw = Array.from({ length: 14 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  }
+  apply(pw);
+}
+async function cfInstallOrUpdate(kind) {
+  state.cf.busy = kind;
+  state.cf.error = null;
+  state.cf.progress = null;
+  if (state.modal && state.modal.type === 'cf-prompt') renderModal();
+  if (state.view === 'settings') renderMain();
+  try {
+    await call(kind === 'install' ? 'cloudflaredInstall' : 'cloudflaredUpdate');
+    state.cf.check = null;
+    await refreshCfStatus();
+    if (state.cf.status && state.cf.status.installed) {
+      toast('cloudflared ready');
+      if (state.modal && state.modal.type === 'cf-prompt') closeModal();
     }
+  } catch (e) {
+    state.cf.error = errMsg(e);
+  }
+  state.cf.busy = null;
+  state.cf.progress = null;
+  if (state.modal && state.modal.type === 'cf-prompt') renderModal();
+  render();
+}
+function validTunnelName(name) { return /^[a-z0-9][a-z0-9-]{0,62}$/i.test(name); }
+function validHostname(host) {
+  return /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(host);
+}
 
-    activePortsListEl.innerHTML = '';
-    activePorts.forEach((item) => {
-      const existingQt = quickTunnels.find((qt) => qt.port === item.port);
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.title = existingQt
-        ? `Tunnel active on port ${item.port}`
-        : `Click to create Cloudflare tunnel for http://localhost:${item.port} (${item.processName})`;
+const actions = {
+  'open-palette': () => openPalette(),
+  'banner-dismiss': () => { state.bannerDismissed = true; renderBanner(); },
+  'banner-update': () => { state.view = 'settings'; state.settingsTab = 'updates'; render(); },
+  'add-project': () => addProjectFlow(),
+  'select-project': (el) => { state.selectedId = el.dataset.id; state.view = 'project'; state.logFilter = 'all'; state.logSearch = ''; render(); },
+  'goto': (el) => {
+    state.view = el.dataset.view;
+    render();
+    if (state.view === 'ports') scanPorts();
+  },
+  'goto-settings': (el) => { state.view = 'settings'; state.settingsTab = el.dataset.tab || 'general'; render(); },
+  'settings-tab': (el) => { state.settingsTab = el.dataset.tab; renderMain(); },
+  'copy': (el) => copyWithFeedback(el.dataset.text, el),
+  'open-external': (el) => call('openExternal', el.dataset.url).catch((e) => toast(errMsg(e))),
 
-      if (existingQt && existingQt.tunnelUrl) {
-        pill.className =
-          'inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border border-light-primary/40 dark:border-dark-primary/40 font-mono text-mono-sm cursor-pointer';
-        pill.innerHTML = `<span>:${item.port}</span><span class="font-body text-[11.5px] opacity-80">${escapeHtml(item.processName)}</span><span class="material-symbols-outlined text-[14px]">cloud_done</span>`;
-      } else if (existingQt && existingQt.tunnelStatus === 'connecting') {
-        pill.className =
-          'inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm cursor-pointer';
-        pill.innerHTML = `<span>:${item.port}</span><span class="font-body text-[11.5px] opacity-80">${escapeHtml(item.processName)}</span><span class="font-label text-[11px]">Connecting...</span>`;
-      } else {
-        pill.className =
-          'inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary font-mono text-mono-sm cursor-pointer transition-colors';
-        pill.innerHTML = `<span>:${item.port}</span><span class="font-body text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">${escapeHtml(item.processName)}</span><span class="font-label text-[11px] text-light-primary dark:text-dark-primary">+ Tunnel</span>`;
+  'side-quick-create': () => { const i = $('#side-quick-input'); createQuick(i && i.value); if (i) i.value = ''; },
+  'empty-quick-create': () => { const i = $('#empty-quick-input'); createQuick(i && i.value); },
+  'qt-terminate': async (el) => {
+    try { await call('terminateQuickTunnel', el.dataset.id); } catch (e) { toast(errMsg(e)); }
+    await refreshQuickTunnels();
+    if (!state.projects.length) render();
+  },
+
+  'start-project': () => { const p = selectedProject(); if (p) toggleRun(p, true); },
+  'stop-project': () => { const p = selectedProject(); if (p) toggleRun(p, false); },
+  'configure': () => { const p = selectedProject(); if (p) openConfigure('edit', p); },
+  'open-editor': async () => {
+    const p = selectedProject(); if (!p) return;
+    try { await call('openInEditor', p.id); } catch (e) { toast(errMsg(e)); }
+  },
+  'open-local': () => { const p = selectedProject(); if (p) call('openExternal', `http://localhost:${p.port}`); },
+
+  'tunnel-pw-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.passwordEnabled = !o.passwordEnabled; renderMain(); },
+  'tunnel-domain-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.ownDomain = !o.ownDomain; renderMain(); },
+  'tunnel-pw-generate': () => {
+    const p = selectedProject(); const o = tunnelOptsFor(p);
+    generatePasswordInto((pw) => { o.password = pw; const i = $('#tunnel-pw'); if (i) i.value = pw; });
+  },
+  'create-tunnel': () => { const p = selectedProject(); if (p) createProjectTunnel(p); },
+  'new-link': async () => {
+    const p = selectedProject(); if (!p) return;
+    await closeTunnel(p);
+    createProjectTunnel(selectedProject() || p);
+  },
+  'close-tunnel': () => { const p = selectedProject(); if (p) closeTunnel(p); },
+  'start-named': () => {
+    const p = selectedProject(); if (!p) return;
+    gatePublicLink(async () => {
+      try { await call('startNamedTunnel', p.id); }
+      catch (e) { handleTunnelError(e); }
+      await refreshProjects();
+    });
+  },
+  'open-share': () => {
+    const p = selectedProject();
+    if (p && p.tunnelUrl) openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordEnabled, password: p.password });
+  },
+
+  'log-filter': (el) => { state.logFilter = el.dataset.filter; renderMain(); },
+  'clear-logs': async () => {
+    const p = selectedProject(); if (!p) return;
+    try { await call('clearLogs', p.id); } catch (e) { toast(errMsg(e)); }
+    p.logs = [];
+    renderMain();
+  },
+  'export-logs': async () => {
+    const p = selectedProject(); if (!p) return;
+    if (has('exportLogs')) {
+      try {
+        const res = await call('exportLogs', p.id);
+        toast(typeof res === 'string' ? `Logs exported to ${res}` : 'Logs exported');
+      } catch (e) { toast(errMsg(e)); }
+    } else {
+      const blob = new Blob([(p.logs || []).join('\n')], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${p.name}-logs.txt`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+  },
+
+  /* ports */
+  'ports-rescan': () => scanPorts(),
+  'ports-show-all': () => { state.ports.showAll = !state.ports.showAll; renderMain(); },
+  'port-tunnel': (el) => createQuick(el.dataset.port),
+  'port-hide': async (el) => {
+    try { await call('setPortVisibility', el.dataset.key, true); } catch (e) { toast(errMsg(e)); }
+    scanPorts();
+  },
+  'port-unhide': async (el) => {
+    try { await call('setPortVisibility', el.dataset.key, false); } catch (e) { toast(errMsg(e)); }
+    scanPorts();
+  },
+
+  /* settings */
+  'set-tray': async () => { await saveSettings({ tray: !state.settings.tray }); renderMain(); },
+  'set-startup': async () => { await saveSettings({ startWithWindows: !state.settings.startWithWindows }); renderMain(); },
+  'set-hide-nondev': async () => { await saveSettings({ hideNonDevPorts: !state.settings.hideNonDevPorts }); renderMain(); },
+  'set-auto-install': async () => { await saveSettings({ autoInstallCloudflared: !state.settings.autoInstallCloudflared }); renderMain(); },
+  'set-theme': async (el) => { await saveSettings({ theme: el.dataset.theme }); renderMain(); },
+  'settings-unhide': async (el) => {
+    const key = el.dataset.key;
+    try { await call('setPortVisibility', key, false); } catch (e) { /* still update settings */ }
+    const hiddenApps = (state.settings.hiddenApps || []).filter((h) =>
+      (typeof h === 'string' ? h : (h.key || h.name || h.label)) !== key);
+    const unhiddenApps = Array.from(new Set([...(state.settings.unhiddenApps || []), key]));
+    await saveSettings({ hiddenApps, unhiddenApps });
+    renderMain();
+    if (state.ports.scanned) scanPorts();
+  },
+  'cf-install': () => cfInstallOrUpdate('install'),
+  'cf-update': () => cfInstallOrUpdate('update'),
+  'cf-check-update': async () => {
+    state.cf.busy = 'check'; state.cf.error = null; renderMain();
+    try { state.cf.check = await call('cloudflaredCheckUpdate'); }
+    catch (e) { state.cf.error = errMsg(e); }
+    state.cf.busy = null;
+    renderMain();
+  },
+  'cf-prompt-dismiss': async () => {
+    await saveSettings({ cloudflaredPromptDismissed: true });
+    closeModal();
+  },
+  'update-check': async () => {
+    state.update.checking = true; state.update.error = null; renderMain();
+    try {
+      state.update.result = await call('checkAppUpdate');
+      const patch = { lastUpdateCheck: new Date().toISOString() };
+      if (state.update.result && state.update.result.updateAvailable) {
+        patch.updateAvailable = {
+          version: state.update.result.latestVersion,
+          url: state.update.result.releaseUrl || null
+        };
+        state.bannerDismissed = false;
+      } else patch.updateAvailable = null;
+      await saveSettings(patch);
+    } catch (e) { state.update.error = errMsg(e); }
+    state.update.checking = false;
+    renderBanner(); renderMain();
+  },
+  'update-download': async () => {
+    state.update.downloading = true; state.update.error = null; state.update.progress = null; renderMain();
+    try {
+      await call('downloadAppUpdate');
+      state.update.downloaded = true;
+      toast('Update downloaded');
+    } catch (e) { state.update.error = errMsg(e); }
+    state.update.downloading = false; state.update.progress = null;
+    renderMain();
+  },
+  'update-open': async () => {
+    try { await call('openDownloadedUpdate'); } catch (e) { toast(errMsg(e)); }
+  },
+
+  /* modals */
+  'close-modal': () => closeModal(),
+  'scrim': (el, ev) => { if (ev.target === el) closeModal(); },
+  'public-confirm-yes': async () => {
+    const action = state.pendingPublicAction;
+    state.pendingPublicAction = null;
+    closeModal();
+    await saveSettings({ publicLinkConfirmed: true });
+    if (action) action();
+  },
+  'cfg-browse': async () => {
+    try {
+      const detected = await call('pickFolder');
+      if (detected) openConfigure('add', detected);
+    } catch (e) { toast(errMsg(e)); }
+  },
+  'cfg-add-service': () => {
+    readConfigureDom();
+    state.configure.services.push({ name: `Service ${state.configure.services.length + 1}`, command: '', cwd: '', envText: '', envOriginal: {} });
+    renderModal();
+  },
+  'cfg-remove-service': (el) => {
+    readConfigureDom();
+    if (state.configure.services.length <= 1) { toast('At least one service is required'); return; }
+    state.configure.services.splice(Number(el.dataset.index), 1);
+    renderModal();
+  },
+  'cfg-pick-file': async (el) => {
+    readConfigureDom();
+    const i = Number(el.dataset.index);
+    try {
+      const picked = await call('pickFile', state.configure.path);
+      if (!picked) return;
+      const svc = state.configure.services[i];
+      svc.command = picked.suggestedCommand || picked.command || svc.command;
+      if (!svc.name.trim() && picked.fileName) svc.name = picked.fileName;
+      const root = state.configure.path;
+      if (root && picked.dirPath && picked.dirPath.toLowerCase().startsWith(root.toLowerCase())) {
+        svc.cwd = picked.dirPath.slice(root.length).replace(/^[\\/]+/, '');
       }
+      renderModal();
+    } catch (e) { toast(errMsg(e)); }
+  },
+  'cfg-restart-toggle': () => {
+    readConfigureDom();
+    state.configure.restartOnCrash = !state.configure.restartOnCrash;
+    renderModal();
+  },
+  'cfg-save': () => saveConfigure(false),
+  'cfg-save-run': () => saveConfigure(true),
+  'cfg-remove-project': async () => {
+    const c = state.configure;
+    try { await call('removeProject', c.id); } catch (e) { toast(errMsg(e)); return; }
+    closeModal();
+    state.selectedId = null;
+    await refreshProjects();
+    toast('Removed from Portway');
+  },
+  'named-login': async () => {
+    readConfigureDom();
+    const c = state.configure;
+    c.named.busy = 'login'; c.named.error = null; renderModal();
+    try {
+      await call('cfLogin');
+      c.named.status = 'Login finished — checking status…';
+    } catch (e) { c.named.error = errMsg(e); }
+    c.named.busy = null;
+    renderModal();
+    refreshCfLogin();
+  },
+  'named-setup': async () => {
+    readConfigureDom();
+    const c = state.configure;
+    const name = c.named.name.trim();
+    const hostname = c.named.hostname.trim().toLowerCase();
+    if (!validTunnelName(name)) { c.named.error = 'Tunnel name: letters, numbers and hyphens only (e.g. my-project).'; renderModal(); return; }
+    if (!validHostname(hostname)) { c.named.error = 'Hostname must be a domain you control on Cloudflare (e.g. dev.example.com).'; renderModal(); return; }
+    c.named.busy = 'setup'; c.named.error = null; c.named.status = null; renderModal();
+    try {
+      await call('namedTunnelSetup', { projectId: c.id, name, hostname });
+      c.named.configured = true;
+      c.named.status = `Own domain ready: https://${hostname}`;
+      await refreshProjectsSilent();
+    } catch (e) {
+      const msg = errMsg(e);
+      if (/cloudflared/i.test(msg)) { closeModal(); handleTunnelError(e); return; }
+      c.named.error = msg;
+    }
+    c.named.busy = null;
+    if (state.modal && state.modal.type === 'configure') renderModal();
+  },
+  'named-start-from-cfg': () => {
+    const id = state.configure.id;
+    closeModal();
+    const p = state.projects.find((x) => x.id === id);
+    if (p) { state.selectedId = p.id; state.view = 'project'; render(); actions['start-named'](); }
+  },
+  'named-stop': async () => {
+    const c = state.configure;
+    try { await call('stopNamedTunnel', c.id); toast('Named tunnel stopped'); }
+    catch (e) { c.named.error = errMsg(e); renderModal(); }
+    await refreshProjectsSilent();
+  },
 
-      pill.addEventListener('click', async () => {
-        if (existingQt && (existingQt.tunnelUrl || existingQt.tunnelStatus === 'connecting')) {
-          showToast(`Tunnel already active on port ${item.port}`);
-          return;
+  /* share */
+  'share-via': (el) => {
+    const s = state.share;
+    const text = encodeURIComponent(`${s.title} — ${s.url}`);
+    const url = encodeURIComponent(s.url);
+    const links = {
+      whatsapp: `https://wa.me/?text=${text}`,
+      telegram: `https://t.me/share/url?url=${url}&text=${encodeURIComponent(s.title)}`,
+      email: `mailto:?subject=${encodeURIComponent(`Portway: ${s.title}`)}&body=${text}`
+    };
+    call('openExternal', links[el.dataset.via]).catch((e) => toast(errMsg(e)));
+  },
+  'share-pw-toggle': () => {
+    const i = $('#share-pw');
+    if (i) state.share.password = i.value;
+    state.share.passwordEnabled = !state.share.passwordEnabled;
+    renderModal();
+  },
+  'share-pw-generate': () => generatePasswordInto((pw) => {
+    state.share.password = pw;
+    const i = $('#share-pw'); if (i) i.value = pw;
+  }),
+  'share-pw-copy': (el) => {
+    const i = $('#share-pw');
+    const pw = i ? i.value : state.share.password;
+    if (pw) copyWithFeedback(pw, el);
+  },
+  'share-recreate-pw': async () => {
+    const s = state.share;
+    const i = $('#share-pw');
+    if (i) s.password = i.value;
+    if (!s.password) { s.error = 'Set a password first.'; renderModal(); return; }
+    s.busy = true; s.error = null; renderModal();
+    try {
+      await call('terminateTunnel', s.projectId);
+      await call('createTunnel', s.projectId, { passwordEnabled: true, password: s.password });
+      await refreshProjectsSilent();
+      const p = state.projects.find((x) => x.id === s.projectId);
+      if (p && p.tunnelUrl) {
+        s.url = p.tunnelUrl;
+        s.protectedNow = true;
+        s.qr = null;
+        if (has('qrCode')) {
+          const res = await call('qrCode', s.url);
+          s.qr = typeof res === 'string' ? res : (res && (res.dataUrl || res.url));
         }
-        showToast(`Creating Cloudflare tunnel for :${item.port}...`);
-        await window.portway.createQuickTunnel(String(item.port));
-      });
+        toast('Tunnel restarted with password — new link');
+      } else {
+        s.error = 'Tunnel is restarting; the new link will appear on the project page.';
+      }
+    } catch (e) { s.error = errMsg(e); }
+    s.busy = null;
+    if (state.modal && state.modal.type === 'share') renderModal();
+    render();
+  },
+  'share-close-tunnel': async () => {
+    const s = state.share;
+    const p = state.projects.find((x) => x.id === s.projectId);
+    closeModal();
+    if (p) await closeTunnel(p);
+  },
 
-      activePortsListEl.appendChild(pill);
-    });
+  /* palette */
+  'palette-scrim': (el, ev) => { if (ev.target === el) closePalette(); },
+  'palette-run': (el) => runPaletteItem(Number(el.dataset.index))
+};
+async function refreshProjectsSilent() {
+  try {
+    const list = await call('listProjects');
+    if (Array.isArray(list)) state.projects = list;
+  } catch (e) { /* keep */ }
+}
+function runPaletteItem(index) {
+  const item = state.palette && state.palette.items[index];
+  closePalette();
+  if (item) item.run();
+}
+
+/* ---------- event wiring ---------- */
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (!el) return;
+  const fn = actions[el.dataset.action];
+  if (fn) fn(el, ev);
+});
+document.addEventListener('input', (ev) => {
+  const id = ev.target.id;
+  if (id === 'project-search') { state.search = ev.target.value; renderProjectList(); }
+  else if (id === 'log-search') {
+    state.logSearch = ev.target.value;
+    const p = selectedProject();
+    const body = $('#log-body');
+    if (p && body) {
+      const lines = (p.logs || []).filter(logMatches);
+      body.innerHTML = lines.length ? lines.map(logLineHtml).join('') : '<div class="empty">No matching output.</div>';
+      body.scrollTop = body.scrollHeight;
+    }
+  } else if (id === 'tunnel-pw') {
+    const p = selectedProject();
+    if (p) tunnelOptsFor(p).password = ev.target.value;
+  } else if (id === 'share-pw') {
+    if (state.share) state.share.password = ev.target.value;
+  } else if (id === 'palette-input') {
+    state.palette.query = ev.target.value;
+    state.palette.items = paletteActions().filter((a) => fuzzyMatch(state.palette.query, a.label));
+    state.palette.index = 0;
+    const pos = ev.target.selectionStart;
+    renderPalette();
+    const input = $('#palette-input');
+    input.focus();
+    input.setSelectionRange(pos, pos);
   }
+});
+document.addEventListener('keydown', (ev) => {
+  const tag = (ev.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || ev.target.isContentEditable;
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault();
+    if (state.palette) closePalette(); else openPalette();
+    return;
+  }
+  if (state.palette) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closePalette(); }
+    else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const n = state.palette.items.length;
+      if (n) {
+        state.palette.index = (state.palette.index + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        const q = state.palette.query;
+        renderPalette();
+        const input = $('#palette-input');
+        input.focus();
+        input.setSelectionRange(q.length, q.length);
+        const sel = $('.palette .item.sel');
+        if (sel) sel.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      runPaletteItem(state.palette.index);
+    }
+    return;
+  }
+  if (ev.key === 'Escape' && state.modal) { closeModal(); return; }
+  if (ev.key === '/' && !typing) {
+    const input = $('#project-search');
+    if (input) { ev.preventDefault(); input.focus(); input.select(); }
+    return;
+  }
+  if (ev.key === 'Enter' && !typing && ev.target.id === 'drop-zone') { addProjectFlow(); return; }
+  if (ev.key === 'Enter' && ev.target.id === 'side-quick-input') { actions['side-quick-create'](); return; }
+  if (ev.key === 'Enter' && ev.target.id === 'empty-quick-input') { actions['empty-quick-create'](); }
+});
 
-  function renderQuickTunnels() {
-    updateGlobalTunnelCount();
-    if (!quickTunnels.length) {
-      quickTunnelsListEl.hidden = true;
-      quickTunnelsListEl.innerHTML = '';
+/* drag & drop a project folder */
+let dragDepth = 0;
+window.addEventListener('dragenter', (ev) => {
+  ev.preventDefault();
+  dragDepth++;
+  $('#drop-overlay').hidden = false;
+  const zone = $('#drop-zone');
+  if (zone) zone.classList.add('over');
+});
+window.addEventListener('dragover', (ev) => ev.preventDefault());
+window.addEventListener('dragleave', (ev) => {
+  ev.preventDefault();
+  if (--dragDepth <= 0) {
+    dragDepth = 0;
+    $('#drop-overlay').hidden = true;
+    const zone = $('#drop-zone');
+    if (zone) zone.classList.remove('over');
+  }
+});
+window.addEventListener('drop', async (ev) => {
+  ev.preventDefault();
+  dragDepth = 0;
+  $('#drop-overlay').hidden = true;
+  const files = ev.dataTransfer && ev.dataTransfer.files;
+  const file = files && files[0];
+  const path = file && file.path;
+  if (path && has('detectPath')) {
+    try {
+      const detected = await call('detectPath', path);
+      if (detected) { openConfigure('add', detected); return; }
+      toast('Could not detect a project in that folder');
       return;
-    }
+    } catch (e) { toast(errMsg(e)); return; }
+  }
+  addProjectFlow();
+});
 
-    quickTunnelsListEl.hidden = false;
-    quickTunnelsListEl.innerHTML = '';
-
-    quickTunnels.forEach((qt) => {
-      const row = document.createElement('div');
-      row.className =
-        'flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant';
-
-      const statusHtml = qt.tunnelUrl
-        ? `<a href="#" data-qt-open="${escapeHtml(qt.tunnelUrl)}" class="font-mono text-mono-sm text-light-secondary dark:text-dark-secondary hover:underline truncate">${escapeHtml(qt.tunnelUrl)}</a>`
-        : `<span class="font-body text-body-sm text-light-tertiary dark:text-dark-tertiary">Connecting cloudflared to ${escapeHtml(qt.targetUrl)}...</span>`;
-
-      const actionsHtml = qt.tunnelUrl
-        ? `
-          <button type="button" data-qt-copy="${escapeHtml(qt.tunnelUrl)}" class="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-sm cursor-pointer">
-            <span class="material-symbols-outlined text-[14px]">content_copy</span>
-            <span>Copy</span>
-          </button>
-          <button type="button" data-qt-share="${escapeHtml(qt.tunnelUrl)}" class="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-sm cursor-pointer">
-            <span class="material-symbols-outlined text-[14px]">share</span>
-            <span>WhatsApp</span>
-          </button>
-        `
-        : '';
-
-      row.innerHTML = `
-        <div class="flex items-center gap-gutter-sm min-w-0">
-          <span class="font-mono text-mono-sm px-1.5 py-0.5 rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">:${qt.port}</span>
-          ${statusHtml}
-        </div>
-        <div class="flex items-center gap-gutter-xs shrink-0">
-          ${actionsHtml}
-          <button type="button" data-qt-stop="${escapeHtml(qt.id)}" class="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container hover:bg-light-error hover:text-light-on-error dark:hover:bg-dark-error dark:hover:text-dark-on-error font-label text-label-sm cursor-pointer">
-            <span class="material-symbols-outlined text-[14px]">link_off</span>
-            <span>Terminate</span>
-          </button>
-        </div>
-      `;
-
-      const openLink = row.querySelector('[data-qt-open]');
-      if (openLink) {
-        openLink.addEventListener('click', (e) => {
-          e.preventDefault();
-          window.portway.openExternal(openLink.dataset.qtOpen);
-        });
+/* ---------- live updates from main ---------- */
+function subscribe() {
+  if (has('onStateUpdated')) {
+    api.onStateUpdated((payload) => {
+      const list = Array.isArray(payload) ? payload : (payload && payload.projects);
+      if (!Array.isArray(list)) return;
+      state.projects = list;
+      if (!state.projects.find((p) => p.id === state.selectedId)) {
+        state.selectedId = state.projects.length ? state.projects[0].id : null;
       }
-
-      const copyBtn = row.querySelector('[data-qt-copy]');
-      if (copyBtn) {
-        copyBtn.addEventListener('click', async () => {
-          await window.portway.copyText(copyBtn.dataset.qtCopy);
-          showToast('Tunnel link copied to clipboard');
-        });
-      }
-
-      const shareBtn = row.querySelector('[data-qt-share]');
-      if (shareBtn) {
-        shareBtn.addEventListener('click', async () => {
-          const text = encodeURIComponent(`Preview localhost:${qt.port}: ${shareBtn.dataset.qtShare}`);
-          await window.portway.openExternal(`https://wa.me/?text=${text}`);
-        });
-      }
-
-      row.querySelector('[data-qt-stop]').addEventListener('click', async () => {
-        await window.portway.terminateQuickTunnel(qt.id);
-        showToast(`Terminated tunnel for :${qt.port}`);
-      });
-
-      quickTunnelsListEl.appendChild(row);
+      renderTitlebar(); renderSidebar();
+      if (!state.modal) renderMain();
     });
   }
-
-  async function refreshActivePorts(showFeedback = false) {
-    try {
-      activePorts = (await window.portway.scanActivePorts()) || [];
-      renderActivePorts();
-      if (showFeedback) {
-        showToast(
-          activePorts.length
-            ? `Found ${activePorts.length} active port${activePorts.length === 1 ? '' : 's'}`
-            : 'No active local servers found'
-        );
+  if (has('onLogAppended')) {
+    api.onLogAppended((payload) => {
+      if (!payload) return;
+      const projectId = payload.projectId || payload.id;
+      const lines = payload.lines || (payload.line ? [payload.line] : []);
+      const p = state.projects.find((x) => x.id === projectId);
+      if (p) {
+        p.logs = (p.logs || []).concat(lines).slice(-2000);
       }
-    } catch {
-      // ignore
-    }
+      const sel = selectedProject();
+      if (!sel || sel.id !== projectId || state.view !== 'project' || state.modal) return;
+      const body = $('#log-body');
+      if (!body) return;
+      const nearBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+      const emptyEl = body.querySelector('.empty');
+      const visible = lines.filter(logMatches);
+      if (visible.length) {
+        if (emptyEl) body.innerHTML = '';
+        body.insertAdjacentHTML('beforeend', visible.map(logLineHtml).join(''));
+        if (nearBottom) body.scrollTop = body.scrollHeight;
+      }
+    });
   }
-
-  quickTunnelFormEl.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const raw = quickTunnelInputEl.value.trim();
-    if (!raw) return;
-    try {
-      showToast(`Creating Cloudflare tunnel for ${raw}...`);
-      await window.portway.createQuickTunnel(raw);
-      quickTunnelInputEl.value = '';
-    } catch (err) {
-      showToast(err?.message || 'Enter a valid port or localhost URL');
-    }
+  if (has('onQuickTunnelsUpdated')) {
+    api.onQuickTunnelsUpdated((payload) => {
+      const list = Array.isArray(payload) ? payload : (payload && payload.quickTunnels);
+      if (!Array.isArray(list)) return;
+      const wasEmpty = !state.projects.length && !state.quickTunnels.length;
+      state.quickTunnels = list;
+      renderTitlebar();
+      if (wasEmpty !== (!state.projects.length && !state.quickTunnels.length)) render();
+      else {
+        renderSidebar();
+        if (state.view === 'ports' && !state.modal) renderMain();
+      }
+    });
+  }
+  if (has('onCloudflaredProgress')) {
+    api.onCloudflaredProgress((payload) => {
+      state.cf.progress = typeof payload === 'number' ? { percent: payload } : payload;
+      if (state.modal && state.modal.type === 'cf-prompt') renderModal();
+      else if (state.view === 'settings' && state.settingsTab === 'cloudflared') renderMain();
+    });
+  }
+  if (has('onUpdateProgress')) {
+    api.onUpdateProgress((payload) => {
+      state.update.progress = typeof payload === 'number' ? { percent: payload } : payload;
+      if (state.view === 'settings' && state.settingsTab === 'updates') renderMain();
+    });
+  }
+  if (has('onNamedOutput')) {
+    api.onNamedOutput((payload) => {
+      const line = typeof payload === 'string' ? payload : (payload && (payload.line || payload.message));
+      if (line && state.configure) {
+        state.configure.named.output.push(String(line));
+        if (state.modal && state.modal.type === 'configure') { readConfigureDom(); renderModal(); }
+      }
+    });
+  }
+}
+setInterval(() => {
+  $$('[data-uptime]').forEach((el) => {
+    const up = fmtUptime(el.dataset.uptime);
+    if (up) el.textContent = up;
   });
+}, 30000);
 
-  refreshPortsBtn.addEventListener('click', () => {
-    refreshActivePorts(true);
-  });
-
-  window.portway.onQuickTunnelsUpdated((updated) => {
-    quickTunnels = updated || [];
-    renderQuickTunnels();
-    renderActivePorts();
-  });
-
-  // Initial load
-  window.portway.listProjects().then((initial) => {
-    projects = initial || [];
-    if (projects.length > 0) activeId = projects[0].id;
-    renderAll();
-  });
-
-  window.portway.listQuickTunnels().then((initial) => {
-    quickTunnels = initial || [];
-    renderQuickTunnels();
-  });
-
-  refreshActivePorts(false);
-  setInterval(() => refreshActivePorts(false), 4000);
+/* ---------- init ---------- */
+(async function init() {
+  applyTheme();
+  render();
+  subscribe();
+  try {
+    const settings = await call('getSettings');
+    if (settings && typeof settings === 'object') Object.assign(state.settings, settings);
+  } catch (e) { /* defaults */ }
+  applyTheme();
+  try {
+    const v = await call('appVersion');
+    if (v) state.version = typeof v === 'string' ? v : (v.version || null);
+  } catch (e) { /* optional */ }
+  await refreshProjects();
+  await refreshQuickTunnels();
+  render();
+  const cf = await refreshCfStatus();
+  if (cf && !cf.installed && !state.settings.cloudflaredPromptDismissed && !state.modal) {
+    state.modal = { type: 'cf-prompt' };
+    renderModal();
+  }
 })();

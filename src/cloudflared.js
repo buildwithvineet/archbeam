@@ -1,0 +1,332 @@
+'use strict';
+
+/**
+ * cloudflared binary management for Portway: resolve which binary to
+ * use (managed copy in <userData>/bin first), report its version,
+ * check GitHub for a newer release, and install/update the managed
+ * copy safely (download to temp, verify, .bak rollback).
+ * Node built-ins only; safe to require/test on Linux.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const { execFile, spawnSync } = require('child_process');
+
+const USER_AGENT = 'Portway';
+const LATEST_RELEASE_API =
+  'https://api' + '.github.com/repos/cloudflare/cloudflared/releases/latest';
+const DOWNLOAD_URL =
+  'https://github' +
+  '.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
+const RELEASES_PAGE =
+  'https://github' + '.com/cloudflare/cloudflared/releases/latest';
+
+function managedBinPath(userDataDir) {
+  return path.join(userDataDir, 'bin', 'cloudflared.exe');
+}
+
+function pathLookup() {
+  const cmd = process.platform === 'win32' ? 'where' : 'which';
+  try {
+    const res = spawnSync(cmd, ['cloudflared'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      windowsHide: true
+    });
+    if (res.status !== 0 || !res.stdout) return null;
+    const first = res.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
+    return first || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find a usable cloudflared: managed copy, Program Files (x86),
+ * Program Files, %LOCALAPPDATA%\cloudflared, then PATH.
+ * @returns {{path: string|null, managed: boolean, found: boolean}}
+ */
+function resolveCloudflaredBin(userDataDir) {
+  if (userDataDir) {
+    const managed = managedBinPath(userDataDir);
+    if (fs.existsSync(managed)) {
+      return { path: managed, managed: true, found: true };
+    }
+  }
+  const candidates = [
+    'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
+    'C:\\Program Files\\cloudflared\\cloudflared.exe'
+  ];
+  if (process.env.LOCALAPPDATA) {
+    candidates.push(process.env.LOCALAPPDATA + '\\cloudflared\\cloudflared.exe');
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return { path: candidate, managed: false, found: true };
+    }
+  }
+  const onPath = pathLookup();
+  if (onPath) return { path: onPath, managed: false, found: true };
+  return { path: null, managed: false, found: false };
+}
+
+/** "cloudflared version 2025.11.1 (built ...)" -> "2025.11.1" | null */
+function parseVersion(text) {
+  if (!text) return null;
+  const match = String(text).match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+  return match ? match[1] : null;
+}
+
+/** Compare dotted numeric versions (leading "v" tolerated). -1|0|1 */
+function compareVersions(a, b) {
+  const parts = (v) =>
+    String(v == null ? '' : v)
+      .trim()
+      .replace(/^v/i, '')
+      .split('.')
+      .map((n) => {
+        const num = parseInt(n, 10);
+        return Number.isNaN(num) ? 0 : num;
+      });
+  const pa = parts(a);
+  const pb = parts(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+function runVersion(bin) {
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      ['--version'],
+      { timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          resolve({ ok: false, version: null });
+          return;
+        }
+        const version = parseVersion((stdout || '') + '\n' + (stderr || ''));
+        resolve({ ok: Boolean(version), version });
+      }
+    );
+  });
+}
+
+/** Current status; never throws. */
+async function getStatus(userDataDir) {
+  try {
+    const resolved = resolveCloudflaredBin(userDataDir);
+    if (!resolved.found) {
+      return { installed: false, version: null, path: null, managed: false };
+    }
+    const { version } = await runVersion(resolved.path);
+    return {
+      installed: true,
+      version: version || null,
+      path: resolved.path,
+      managed: resolved.managed
+    };
+  } catch {
+    return { installed: false, version: null, path: null, managed: false };
+  }
+}
+
+function httpsGetJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json' },
+        timeout: 15000
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) {
+            reject(new Error(
+              'GitHub API request failed (HTTP ' + res.statusCode +
+              ') checking for cloudflared updates'
+            ));
+            return;
+          }
+          try {
+            resolve(JSON.parse(body));
+          } catch {
+            reject(new Error('Could not parse GitHub API response checking for cloudflared updates'));
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Timed out checking for cloudflared updates')));
+    req.on('error', (err) =>
+      reject(new Error('Could not check for cloudflared updates: ' + err.message)));
+  });
+}
+
+/**
+ * @returns {Promise<{latestVersion: string, updateAvailable: boolean, releaseUrl: string}>}
+ */
+async function checkLatest(currentVersion) {
+  const release = await httpsGetJson(LATEST_RELEASE_API);
+  const latestVersion = String(release.tag_name || '').replace(/^v/i, '') || null;
+  if (!latestVersion) {
+    throw new Error('GitHub API response did not include a cloudflared version');
+  }
+  return {
+    latestVersion,
+    updateAvailable: currentVersion
+      ? compareVersions(latestVersion, currentVersion) > 0
+      : true,
+    releaseUrl: release.html_url || RELEASES_PAGE
+  };
+}
+
+/** Download url to destPath following redirects, with progress. */
+function downloadToFile(url, destPath, onProgress, redirectsLeft) {
+  if (redirectsLeft === undefined) redirectsLeft = 5;
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      reject(new Error('Invalid download URL: ' + url));
+      return;
+    }
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      parsed,
+      { headers: { 'User-Agent': USER_AGENT }, timeout: 60000 },
+      (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            reject(new Error('Too many redirects downloading cloudflared'));
+            return;
+          }
+          const next = new URL(res.headers.location, parsed).toString();
+          resolve(downloadToFile(next, destPath, onProgress, redirectsLeft - 1));
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error('Download failed (HTTP ' + res.statusCode + ') from ' + parsed.host));
+          return;
+        }
+        const totalBytes = parseInt(res.headers['content-length'] || '', 10) || null;
+        let downloadedBytes = 0;
+        const out = fs.createWriteStream(destPath);
+        const report = () => {
+          if (typeof onProgress !== 'function') return;
+          try {
+            onProgress({
+              downloadedBytes,
+              totalBytes,
+              percent: totalBytes
+                ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+                : null
+            });
+          } catch { /* progress must never break the download */ }
+        };
+        const fail = (err) => {
+          out.destroy();
+          fs.unlink(destPath, () => reject(err));
+        };
+        res.on('data', (chunk) => {
+          downloadedBytes += chunk.length;
+          report();
+        });
+        res.on('error', fail);
+        out.on('error', fail);
+        out.on('finish', () => {
+          report();
+          resolve({ size: downloadedBytes });
+        });
+        res.pipe(out);
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Download timed out')));
+    req.on('error', (err) => {
+      fs.unlink(destPath, () => reject(new Error('Download failed: ' + err.message)));
+    });
+  });
+}
+
+/**
+ * Install/update the managed cloudflared from the official latest
+ * release asset. Verifies the download runs before swapping it in
+ * (existing install untouched on verify failure), backs the old copy
+ * up to .bak during the swap, re-verifies, restores on failure.
+ *
+ * @param {string} userDataDir
+ * @param {Function} [onProgress] ({downloadedBytes,totalBytes,percent})
+ * @param {object} [options] {verify=false to skip, downloadUrl override}
+ * @returns {Promise<{version: string|null, path: string}>}
+ */
+async function installOrUpdate(userDataDir, onProgress, options) {
+  if (!userDataDir) throw new Error('installOrUpdate requires a userDataDir');
+  options = options || {};
+  const verify = options.verify !== false;
+  const url = options.downloadUrl || DOWNLOAD_URL;
+  const dest = managedBinPath(userDataDir);
+  const downloadPath = dest + '.download';
+  const backupPath = dest + '.bak';
+
+  await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+  await downloadToFile(url, downloadPath, onProgress);
+
+  let version = null;
+  if (verify) {
+    const check = await runVersion(downloadPath);
+    if (!check.ok) {
+      await fs.promises.unlink(downloadPath).catch(() => {});
+      throw new Error(
+        'Downloaded cloudflared failed verification (could not run --version); existing install left untouched'
+      );
+    }
+    version = check.version;
+  }
+
+  const hadExisting = fs.existsSync(dest);
+  try {
+    if (hadExisting) {
+      await fs.promises.unlink(backupPath).catch(() => {});
+      await fs.promises.rename(dest, backupPath);
+    }
+    await fs.promises.rename(downloadPath, dest);
+    if (verify) {
+      const check = await runVersion(dest);
+      if (!check.ok) {
+        throw new Error('Installed cloudflared failed verification (could not run --version)');
+      }
+      version = check.version;
+    }
+  } catch (err) {
+    await fs.promises.unlink(dest).catch(() => {});
+    await fs.promises.unlink(downloadPath).catch(() => {});
+    if (hadExisting && fs.existsSync(backupPath)) {
+      await fs.promises.rename(backupPath, dest).catch(() => {});
+    }
+    throw err;
+  }
+
+  await fs.promises.unlink(backupPath).catch(() => {});
+  return { version, path: dest };
+}
+
+module.exports = {
+  managedBinPath,
+  resolveCloudflaredBin,
+  parseVersion,
+  compareVersions,
+  getStatus,
+  checkLatest,
+  installOrUpdate
+};

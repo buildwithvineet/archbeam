@@ -1,36 +1,72 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function on(channel, callback) {
+  const handler = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
 contextBridge.exposeInMainWorld('portway', {
+  // Projects
   listProjects: () => ipcRenderer.invoke('projects:list'),
   pickFolder: () => ipcRenderer.invoke('projects:pick-folder'),
   pickFile: (defaultPath) => ipcRenderer.invoke('projects:pick-file', defaultPath),
+  detectPath: (path) => ipcRenderer.invoke('projects:detect-path', path),
   addProject: (projectData) => ipcRenderer.invoke('projects:add', projectData),
   updateProject: (projectData) => ipcRenderer.invoke('projects:update', projectData),
   removeProject: (id) => ipcRenderer.invoke('projects:remove', id),
   startProject: (id) => ipcRenderer.invoke('projects:start', id),
   stopProject: (id) => ipcRenderer.invoke('projects:stop', id),
   clearLogs: (id) => ipcRenderer.invoke('projects:clear-logs', id),
-  createTunnel: (id) => ipcRenderer.invoke('tunnel:create', id),
+  openInEditor: (id) => ipcRenderer.invoke('projects:open-editor', id),
+  exportLogs: (id) => ipcRenderer.invoke('projects:export-logs', id),
+
+  // Tunnels
+  createTunnel: (id, options) => ipcRenderer.invoke('tunnel:create', id, options),
   terminateTunnel: (id) => ipcRenderer.invoke('tunnel:terminate', id),
+  listQuickTunnels: () => ipcRenderer.invoke('quickTunnel:list'),
+  createQuickTunnel: (input, options) => ipcRenderer.invoke('quickTunnel:create', input, options),
+  terminateQuickTunnel: (id) => ipcRenderer.invoke('quickTunnel:terminate', id),
+
+  // App helpers
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
+  appVersion: () => ipcRenderer.invoke('app:version'),
+  qrCode: (url) => ipcRenderer.invoke('app:qr', url),
+  generatePassword: () => ipcRenderer.invoke('app:generate-password'),
+
+  // Ports
   scanActivePorts: () => ipcRenderer.invoke('ports:scan'),
-  listQuickTunnels: () => ipcRenderer.invoke('quickTunnel:list'),
-  createQuickTunnel: (input) => ipcRenderer.invoke('quickTunnel:create', input),
-  terminateQuickTunnel: (id) => ipcRenderer.invoke('quickTunnel:terminate', id),
-  onQuickTunnelsUpdated: (callback) => {
-    const handler = (_event, payload) => callback(payload);
-    ipcRenderer.on('quickTunnel:updated', handler);
-    return () => ipcRenderer.removeListener('quickTunnel:updated', handler);
-  },
-  onStateUpdated: (callback) => {
-    const handler = (_event, payload) => callback(payload);
-    ipcRenderer.on('state:updated', handler);
-    return () => ipcRenderer.removeListener('state:updated', handler);
-  },
-  onLogAppended: (callback) => {
-    const handler = (_event, payload) => callback(payload);
-    ipcRenderer.on('log:appended', handler);
-    return () => ipcRenderer.removeListener('log:appended', handler);
-  }
+  setPortVisibility: (key, hidden) => ipcRenderer.invoke('ports:set-visibility', key, hidden),
+
+  // Settings
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (partial) => ipcRenderer.invoke('settings:save', partial),
+
+  // cloudflared
+  cloudflaredStatus: () => ipcRenderer.invoke('cloudflared:status'),
+  cloudflaredInstall: () => ipcRenderer.invoke('cloudflared:install'),
+  cloudflaredCheckUpdate: () => ipcRenderer.invoke('cloudflared:check-update'),
+  cloudflaredUpdate: () => ipcRenderer.invoke('cloudflared:update'),
+
+  // App updates
+  checkAppUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadAppUpdate: () => ipcRenderer.invoke('update:download'),
+  openDownloadedUpdate: () => ipcRenderer.invoke('update:open'),
+
+  // Named tunnels (own domain)
+  cfLoginStatus: () => ipcRenderer.invoke('named:login-status'),
+  cfLogin: () => ipcRenderer.invoke('named:login'),
+  namedTunnelList: () => ipcRenderer.invoke('named:list'),
+  namedTunnelSetup: (data) => ipcRenderer.invoke('named:setup', data),
+  startNamedTunnel: (id) => ipcRenderer.invoke('named:start', id),
+  stopNamedTunnel: (id) => ipcRenderer.invoke('named:stop', id),
+
+  // Events
+  onStateUpdated: (cb) => on('state:updated', cb),
+  onLogAppended: (cb) => on('log:appended', cb),
+  onQuickTunnelsUpdated: (cb) => on('quickTunnel:updated', cb),
+  onCloudflaredProgress: (cb) => on('cloudflared:progress', cb),
+  onUpdateProgress: (cb) => on('update:progress', cb),
+  onNamedOutput: (cb) => on('named:output', cb)
 });
