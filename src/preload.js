@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('portway', {
   // Tunnels
   createTunnel: (id, options) => ipcRenderer.invoke('tunnel:create', id, options),
   terminateTunnel: (id) => ipcRenderer.invoke('tunnel:terminate', id),
+  stopAllTunnels: () => ipcRenderer.invoke('tunnel:stop-all'),
+  setBlockSensitiveFiles: (id, enabled) => ipcRenderer.invoke('tunnel:set-block-sensitive', id, enabled),
   listQuickTunnels: () => ipcRenderer.invoke('quickTunnel:list'),
   createQuickTunnel: (input, options) => ipcRenderer.invoke('quickTunnel:create', input, options),
   terminateQuickTunnel: (id) => ipcRenderer.invoke('quickTunnel:terminate', id),
@@ -53,13 +55,14 @@ contextBridge.exposeInMainWorld('portway', {
   checkAppUpdate: () => ipcRenderer.invoke('update:check'),
   downloadAppUpdate: () => ipcRenderer.invoke('update:download'),
   openDownloadedUpdate: () => ipcRenderer.invoke('update:open'),
+  verifyDownloadedUpdate: () => ipcRenderer.invoke('update:verify'),
 
   // Named tunnels (own domain)
   cfLoginStatus: () => ipcRenderer.invoke('named:login-status'),
   cfLogin: () => ipcRenderer.invoke('named:login'),
   namedTunnelList: () => ipcRenderer.invoke('named:list'),
   namedTunnelSetup: (data) => ipcRenderer.invoke('named:setup', data),
-  startNamedTunnel: (id) => ipcRenderer.invoke('named:start', id),
+  startNamedTunnel: (id, options) => ipcRenderer.invoke('named:start', id, options),
   stopNamedTunnel: (id) => ipcRenderer.invoke('named:stop', id),
 
   // Events

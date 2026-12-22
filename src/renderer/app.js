@@ -31,7 +31,7 @@ const state = {
   tunnelOpts: {}, // projectId -> {passwordEnabled, password, ownDomain}
   ports: { dev: [], hidden: [], showAll: false, loading: false, scanned: false, error: null },
   cf: { status: null, check: null, busy: null, progress: null, error: null },
-  update: { result: null, checking: false, downloading: false, progress: null, downloaded: false, error: null },
+  update: { result: null, checking: false, downloading: false, progress: null, downloaded: false, error: null, verifyBusy: false, verifyResult: null },
   version: null,
   bannerDismissed: false,
   modal: null, // {type, ...}
@@ -50,8 +50,9 @@ function selectedProject() {
   return state.projects.find((p) => p.id === state.selectedId) || state.projects[0] || null;
 }
 function tunnelCount() {
-  return state.projects.filter((p) => p.tunnelStatus === 'connected').length +
-    state.quickTunnels.filter((q) => q.tunnelStatus === 'connected').length;
+  const active = (t) => t.tunnelStatus === 'connected' || t.tunnelStatus === 'connecting';
+  return state.projects.filter(active).length +
+    state.quickTunnels.filter(active).length;
 }
 function errMsg(e) {
   if (!e) return 'Something went wrong';
@@ -145,10 +146,13 @@ function renderTitlebar() {
     : (cf && cf.installed
       ? '<span class="pill"><span class="dot"></span>cloudflared ready</span>'
       : '<span class="pill"><span class="dot amber"></span>cloudflared not installed</span>');
+  const stopAll = n >= 2
+    ? '<button class="btn sm danger" data-action="stop-all-tunnels" title="Close every public tunnel (projects keep running locally)">Stop all tunnels</button>'
+    : '';
   $('#titlebar').innerHTML = `
     <div class="logo"><div class="arch"></div>Portway</div>
     <div class="crumb">${crumb}</div>
-    <div class="sp"></div>${right}
+    <div class="sp"></div>${right}${stopAll}
     <button class="kbd" data-action="open-palette" title="Command palette">Ctrl K</button>`;
 }
 function renderBanner() {
@@ -283,13 +287,29 @@ function tunnelOptsFor(p) {
     state.tunnelOpts[p.id] = {
       passwordEnabled: !!p.passwordEnabled,
       password: p.password || '',
-      ownDomain: false
+      ownDomain: false,
+      blockSensitiveFiles: p.blockSensitiveFiles !== false
     };
   }
   return state.tunnelOpts[p.id];
 }
+function tunnelTogglesHtml(p, opts, live) {
+  const named = p.namedTunnel && p.namedTunnel.hostname;
+  const dis = live ? 'disabled' : '';
+  const disCls = live ? ' disabled' : '';
+  return `<div class="opts">
+      <label class="switch${disCls}"><button class="toggle ${opts.passwordEnabled ? 'on' : ''}" data-action="tunnel-pw-toggle" aria-label="Password protect" ${dis}></button>Password protect</label>
+      ${opts.passwordEnabled && !live ? `<span class="inline-field">
+        <input id="tunnel-pw" type="text" placeholder="password" value="${esc(opts.password)}" autocomplete="off">
+        <button class="btn sm" data-action="tunnel-pw-generate">Generate</button>
+      </span>` : ''}
+      <label class="switch${disCls}"><button class="toggle ${opts.ownDomain ? 'on' : ''}" data-action="tunnel-domain-toggle" aria-label="Use my own domain" ${dis}></button>Own domain${named ? ` <span class="mono" style="font-size:12px">${esc(p.namedTunnel.hostname)}</span>` : ''}</label>
+      <label class="switch" title="Block .env, .git and private-key files from ever being served through the tunnel"><button class="toggle ${opts.blockSensitiveFiles ? 'on' : ''}" data-action="tunnel-block-toggle" aria-label="Block sensitive files"></button>Block sensitive files</label>
+    </div>`;
+}
 function tunnelPanelHtml(p) {
   const opts = tunnelOptsFor(p);
+  const localUrl = `http://localhost:${p.port}`;
   if (p.tunnelStatus === 'connected' && p.tunnelUrl) {
     const kind = p.tunnelKind === 'named' ? 'own domain' : 'quick tunnel · no account';
     return `<section class="tunnel live">
@@ -306,6 +326,13 @@ function tunnelPanelHtml(p) {
         <span class="sp"></span>
         ${p.tunnelKind !== 'named' ? '<button data-action="new-link">new link ↻</button>' : ''}
       </div>
+      <div class="localrow"><span class="note">Local:</span>
+        <span class="mono" style="font-size:12.5px">${esc(localUrl)}</span>
+        <button class="linkbtn" data-action="copy" data-text="${esc(localUrl)}">Copy</button>
+        <button class="linkbtn" data-action="open-local">Open ↗</button>
+      </div>
+      ${tunnelTogglesHtml(p, opts, true)}
+      <div class="note" style="margin-top:8px">Password and domain are set when the tunnel is created. Sensitive-file blocking applies immediately.</div>
     </section>`;
   }
   if (p.tunnelStatus === 'connecting') {
@@ -314,26 +341,34 @@ function tunnelPanelHtml(p) {
       <div class="urlrow"><span class="btn" style="pointer-events:none"><span class="spin"></span>Connecting to Cloudflare</span>
       <span class="sp"></span><button class="btn danger" data-action="close-tunnel">Cancel</button></div>
       <div class="flow"><span>localhost:${esc(p.port)}</span><span class="arr">→</span><span>cloudflared</span><span class="arr">→</span><span>internet</span></div>
+      ${tunnelTogglesHtml(p, opts, true)}
+    </section>`;
+  }
+  if (!p.running) {
+    return `<section class="tunnel">
+      <div class="tlabel"><span class="dot off"></span>Project not running</div>
+      <div class="warn">Start the project and its local link will appear here. Create a public link after that to share it.</div>
+      ${tunnelTogglesHtml(p, opts, false)}
+      <div class="urlrow">
+        <button class="btn primary" data-action="start-project">▶ Start project</button>
+      </div>
     </section>`;
   }
   const named = p.namedTunnel && p.namedTunnel.hostname;
   return `<section class="tunnel">
-    <div class="tlabel"><span class="dot off"></span>No public link</div>
-    <div class="warn">Anyone with this link can open this project while the tunnel is open.</div>
-    <div class="opts">
-      <label class="switch"><button class="toggle ${opts.passwordEnabled ? 'on' : ''}" data-action="tunnel-pw-toggle" aria-label="Password protect"></button>Password protect</label>
-      ${opts.passwordEnabled ? `<span class="inline-field">
-        <input id="tunnel-pw" type="text" placeholder="password" value="${esc(opts.password)}" autocomplete="off">
-        <button class="btn sm" data-action="tunnel-pw-generate">Generate</button>
-      </span>` : ''}
-      <label class="switch"><button class="toggle ${opts.ownDomain ? 'on' : ''}" data-action="tunnel-domain-toggle" aria-label="Use my own domain"></button>Own domain${named ? ` <span class="mono" style="font-size:12px">${esc(p.namedTunnel.hostname)}</span>` : ''}</label>
+    <div class="tlabel"><span class="dot amber"></span>Local only — only on this PC</div>
+    <div class="urlrow">
+      <div class="url" style="font-size:17px">${esc(localUrl)}</div><span class="sp"></span>
+      <button class="btn" data-action="copy" data-text="${esc(localUrl)}">⧉ Copy</button>
+      <button class="btn" data-action="open-local">Open ↗</button>
     </div>
+    <div class="warn">Not shared yet. Create a public link and anyone with it can open this project while the tunnel is open.</div>
+    ${tunnelTogglesHtml(p, opts, false)}
     ${opts.ownDomain && !named ? `<div class="warn">Set up your domain in <button class="linkbtn" data-action="configure" style="color:var(--amber2)">Configure → Own domain</button> first. Quick tunnel needs no account.</div>` : ''}
     <div class="urlrow">
       ${opts.ownDomain && named
         ? '<button class="btn primary" data-action="start-named">Share on my domain</button>'
         : `<button class="btn primary" data-action="create-tunnel" ${opts.ownDomain ? 'disabled' : ''}>Create public link</button>`}
-      ${!p.running ? '<span class="note">Project is stopped — start it first, or the link will have nothing to serve.</span>' : ''}
     </div>
   </section>`;
 }
@@ -377,7 +412,14 @@ function projectHtml(p) {
   return `
   <div class="headrow"><div style="min-width:0">
     <h1><span class="name">${esc(p.name)}</span>
-      <span class="status ${p.running ? '' : 'off'}"><span class="dot ${p.running ? '' : 'off'}"></span>${p.running ? 'Running' : 'Stopped'}</span></h1>
+      <span class="status ${p.running ? '' : 'off'}"><span class="dot ${p.running ? '' : 'off'}"></span>${p.running ? 'Project running' : 'Stopped'}</span>
+      ${p.tunnelStatus === 'connected'
+        ? '<span class="status"><span class="dot"></span>Tunnel live</span>'
+        : p.tunnelStatus === 'connecting'
+          ? '<span class="status off"><span class="dot amber pulse"></span>Tunnel connecting…</span>'
+          : p.running
+            ? '<span class="status off"><span class="dot off"></span>No public link</span>'
+            : ''}</h1>
     <div class="meta">${meta.join('<span class="sep">·</span>')}</div>
   </div>
   <div class="hactions">
@@ -608,12 +650,19 @@ function updatesHtml() {
     ${u.downloading ? progressHtml(u.progress, 'Downloading update…') : ''}
     ${r.notes ? `<div class="notes-box">${esc(String(r.notes).slice(0, 2000))}</div>` : ''}`;
   }
+  const vr = u.verifyResult;
+  const verifyRow = `<div class="optrow"><div><div class="a">Verify download</div>
+      <div class="b">Downloads are SHA-256 checked against the official GitHub release automatically. Re-check the downloaded file any time.</div></div>
+      <span class="sp"></span>
+      <button class="btn sm" data-action="update-verify" ${u.verifyBusy ? 'disabled' : ''}>${u.verifyBusy ? '<span class="spin"></span>Verifying…' : 'Verify download'}</button></div>
+    ${vr ? `<div class="note" style="padding:2px 0 10px;${vr.ok ? 'color:var(--green)' : ''}">${vr.ok ? '✓ ' : ''}${esc(vr.message || (vr.ok ? 'Verified' : 'Not verified'))}</div>` : ''}`;
   return `<div class="setcard"><div class="ch">Updates</div>
     <div class="optrow"><div><div class="a">Current version</div>
       <div class="b mono">${esc(state.version ? 'v' + String(state.version).replace(/^v/, '') : '—')}</div></div>
       <span class="sp"></span>
       <button class="btn sm" data-action="update-check" ${u.checking ? 'disabled' : ''}>${u.checking ? '<span class="spin"></span>Checking…' : 'Check for updates'}</button></div>
     ${body}
+    ${verifyRow}
     <div class="optrow"><div><div class="b">Last checked: ${esc(last)}</div></div></div>
   </div>`;
 }
@@ -1053,7 +1102,8 @@ function createProjectTunnel(p) {
     try {
       await call('createTunnel', p.id, {
         passwordEnabled: !!opts.passwordEnabled,
-        password: opts.passwordEnabled ? opts.password : undefined
+        password: opts.passwordEnabled ? opts.password : undefined,
+        blockSensitiveFiles: opts.blockSensitiveFiles !== false
       });
     } catch (e) { handleTunnelError(e); }
     await refreshProjects();
@@ -1148,6 +1198,25 @@ const actions = {
 
   'tunnel-pw-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.passwordEnabled = !o.passwordEnabled; renderMain(); },
   'tunnel-domain-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.ownDomain = !o.ownDomain; renderMain(); },
+  'tunnel-block-toggle': async () => {
+    const p = selectedProject(); if (!p) return;
+    const o = tunnelOptsFor(p);
+    o.blockSensitiveFiles = !o.blockSensitiveFiles;
+    renderMain();
+    try { await call('setBlockSensitiveFiles', p.id, o.blockSensitiveFiles); }
+    catch (e) { toast(errMsg(e)); }
+    await refreshProjectsSilent();
+    renderTitlebar(); renderSidebar();
+    if (!state.modal) renderMain();
+  },
+  'stop-all-tunnels': async () => {
+    try {
+      await call('stopAllTunnels');
+      toast('All tunnels closed — projects keep running locally');
+    } catch (e) { toast(errMsg(e)); }
+    await refreshProjects();
+    await refreshQuickTunnels();
+  },
   'tunnel-pw-generate': () => {
     const p = selectedProject(); const o = tunnelOptsFor(p);
     generatePasswordInto((pw) => { o.password = pw; const i = $('#tunnel-pw'); if (i) i.value = pw; });
@@ -1161,8 +1230,15 @@ const actions = {
   'close-tunnel': () => { const p = selectedProject(); if (p) closeTunnel(p); },
   'start-named': () => {
     const p = selectedProject(); if (!p) return;
+    const opts = tunnelOptsFor(p);
     gatePublicLink(async () => {
-      try { await call('startNamedTunnel', p.id); }
+      try {
+        await call('startNamedTunnel', p.id, {
+          passwordEnabled: !!opts.passwordEnabled,
+          password: opts.passwordEnabled ? opts.password : undefined,
+          blockSensitiveFiles: opts.blockSensitiveFiles !== false
+        });
+      }
       catch (e) { handleTunnelError(e); }
       await refreshProjects();
     });
@@ -1258,11 +1334,24 @@ const actions = {
   'update-download': async () => {
     state.update.downloading = true; state.update.error = null; state.update.progress = null; renderMain();
     try {
-      await call('downloadAppUpdate');
+      const res = await call('downloadAppUpdate');
       state.update.downloaded = true;
-      toast('Update downloaded');
+      state.update.verifyResult = res && res.verified
+        ? { ok: true, message: 'Verified — this download matches the official GitHub release checksum.' }
+        : null;
+      toast('Update downloaded and verified');
     } catch (e) { state.update.error = errMsg(e); }
     state.update.downloading = false; state.update.progress = null;
+    renderMain();
+  },
+  'update-verify': async () => {
+    state.update.verifyBusy = true; state.update.verifyResult = null; renderMain();
+    try {
+      state.update.verifyResult = await call('verifyDownloadedUpdate');
+    } catch (e) {
+      state.update.verifyResult = { ok: false, message: errMsg(e) };
+    }
+    state.update.verifyBusy = false;
     renderMain();
   },
   'update-open': async () => {
@@ -1408,7 +1497,12 @@ const actions = {
     s.busy = true; s.error = null; renderModal();
     try {
       await call('terminateTunnel', s.projectId);
-      await call('createTunnel', s.projectId, { passwordEnabled: true, password: s.password });
+      const proj = state.projects.find((x) => x.id === s.projectId);
+      await call('createTunnel', s.projectId, {
+        passwordEnabled: true,
+        password: s.password,
+        blockSensitiveFiles: proj ? proj.blockSensitiveFiles !== false : true
+      });
       await refreshProjectsSilent();
       const p = state.projects.find((x) => x.id === s.projectId);
       if (p && p.tunnelUrl) {

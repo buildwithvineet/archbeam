@@ -1,0 +1,402 @@
+'use strict';
+
+/**
+ * v1.1.1 tests: guard proxy (sensitive-file blocking + password
+ * lockout), SHA-256 checksum helpers, and verified downloads
+ * (cloudflared + Portway update). Pure Node, local servers only.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('http');
+const net = require('net');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+const {
+  createPasswordProxy,
+  isSensitivePath
+} = require('../src/passwordProxy');
+const {
+  normalizeSha256,
+  parseSha256Sums,
+  findChecksum,
+  sha256Hex,
+  verifyFileAgainstSums
+} = require('../src/checksum');
+const { pickCloudflaredAsset, installOrUpdate, managedBinPath } =
+  require('../src/cloudflared');
+const { downloadUpdate, verifyDownloadedUpdate } = require('../src/updater');
+
+function request(port, options) {
+  const opts = options || {};
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: opts.method || 'GET',
+        path: opts.path || '/',
+        headers: opts.headers || {}
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      }
+    );
+    req.on('error', reject);
+    if (opts.body) req.write(opts.body);
+    req.end();
+  });
+}
+
+async function startTarget() {
+  const target = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('TARGET:' + req.url);
+  });
+  target.on('upgrade', (req, socket) => {
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'
+    );
+    socket.end();
+  });
+  await new Promise((r) => target.listen(0, '127.0.0.1', r));
+  return target;
+}
+
+function upgradeRequest(port, reqPath) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write(
+        'GET ' + reqPath + ' HTTP/1.1\r\nHost: 127.0.0.1\r\n' +
+        'Connection: Upgrade\r\nUpgrade: websocket\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+        'Sec-WebSocket-Version: 13\r\n\r\n'
+      );
+    });
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (c) => { data += c; });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+    setTimeout(() => { socket.destroy(); resolve(data); }, 1500);
+  });
+}
+
+/* ---------------- isSensitivePath ---------------- */
+
+test('isSensitivePath blocks env/git/svn/keys incl. encoded variants', () => {
+  const blocked = [
+    '/.env', '/.env.local', '/.env.production', '/.envrc',
+    '/%2eenv', '/..%2f.env', '/foo/../.env', '/%2e%2e/.env',
+    '/.git/config', '/foo/.git/HEAD', '/.svn/entries',
+    '/keys/server.pem', '/certs/private.key', '/id_rsa', '/home/.ssh/id_ed25519',
+    '/.ENV', '/..\\.env', '/a/.git'
+  ];
+  for (const p of blocked) assert.equal(isSensitivePath(p), true, p);
+});
+
+test('isSensitivePath allows normal site requests', () => {
+  const allowed = [
+    '/', '/index.html', '/assets/app.js', '/config.json', '/api/users',
+    '/monkey', '/keyboard.js', '/foo.pem.txt', '/.well-known/security.txt',
+    '/images/env.png', '/git/branches', '/environment'
+  ];
+  for (const p of allowed) assert.equal(isSensitivePath(p), false, p);
+});
+
+/* ---------------- guard proxy ---------------- */
+
+test('guard proxy without password blocks sensitive, passes normal + WS', async () => {
+  const target = await startTarget();
+  const proxy = await createPasswordProxy({ targetPort: target.address().port });
+  try {
+    const ok = await request(proxy.port, { path: '/index.html' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body, 'TARGET:/index.html');
+
+    for (const p of ['/.env', '/.git/config', '/%2eenv', '/keys/a.pem']) {
+      const res = await request(proxy.port, { path: p });
+      assert.equal(res.status, 404, p);
+      assert.doesNotMatch(res.body, /TARGET:/);
+    }
+
+    const wsOk = await upgradeRequest(proxy.port, '/hmr');
+    assert.match(wsOk, /101/);
+    const wsBlocked = await upgradeRequest(proxy.port, '/.env');
+    assert.match(wsBlocked, /404/);
+
+    // Live toggle off -> sensitive path passes; back on -> blocked.
+    proxy.setBlockSensitiveFiles(false);
+    assert.equal(proxy.isBlockingSensitiveFiles(), false);
+    const allowed = await request(proxy.port, { path: '/.env' });
+    assert.equal(allowed.status, 200);
+    proxy.setBlockSensitiveFiles(true);
+    const blockedAgain = await request(proxy.port, { path: '/.env' });
+    assert.equal(blockedAgain.status, 404);
+  } finally {
+    await proxy.close();
+    target.close();
+  }
+});
+
+test('guard proxy with blocking off from the start passes everything', async () => {
+  const target = await startTarget();
+  const proxy = await createPasswordProxy({
+    targetPort: target.address().port,
+    blockSensitiveFiles: false
+  });
+  try {
+    const res = await request(proxy.port, { path: '/.env' });
+    assert.equal(res.status, 200);
+  } finally {
+    await proxy.close();
+    target.close();
+  }
+});
+
+test('password lockout: 5 wrong guesses lock, escalates, success resets', async () => {
+  const target = await startTarget();
+  const password = 'correct-horse';
+  const proxy = await createPasswordProxy({
+    targetPort: target.address().port,
+    password,
+    lockoutDurationsMs: [120, 400, 900]
+  });
+  const login = (pw) => request(proxy.port, {
+    method: 'POST',
+    path: '/__portway_login',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'password=' + encodeURIComponent(pw)
+  });
+  try {
+    for (let i = 0; i < 4; i++) {
+      const res = await login('wrong');
+      assert.equal(res.status, 401);
+    }
+    const fifth = await login('wrong');
+    assert.equal(fifth.status, 429);
+    assert.match(fifth.body, /Try again in/);
+    assert.ok(fifth.headers['retry-after']);
+    assert.equal(proxy.getLockoutState().locked, true);
+
+    // Even the correct password is refused while locked.
+    const during = await login(password);
+    assert.equal(during.status, 429);
+
+    await new Promise((r) => setTimeout(r, 180));
+    // Five more wrong guesses -> second, longer lock.
+    for (let i = 0; i < 5; i++) await login('wrong');
+    const state = proxy.getLockoutState();
+    assert.equal(state.locked, true);
+    assert.ok(state.waitMs > 120, 'second lock escalates: ' + state.waitMs);
+
+    await new Promise((r) => setTimeout(r, 500));
+    const ok = await login(password);
+    assert.equal(ok.status, 302);
+    assert.deepEqual(proxy.getLockoutState(), {
+      failedAttempts: 0, lockLevel: 0, locked: false, waitMs: 0
+    });
+  } finally {
+    await proxy.close();
+    target.close();
+  }
+});
+
+test('sensitive paths stay 404 even when authenticated', async () => {
+  const target = await startTarget();
+  const password = 'pw-1234';
+  const proxy = await createPasswordProxy({
+    targetPort: target.address().port,
+    password
+  });
+  try {
+    const auth = {
+      Authorization: 'Basic ' + Buffer.from('anyone:' + password).toString('base64')
+    };
+    const ok = await request(proxy.port, { path: '/hello', headers: auth });
+    assert.equal(ok.status, 200);
+    const blocked = await request(proxy.port, { path: '/.env', headers: auth });
+    assert.equal(blocked.status, 404);
+  } finally {
+    await proxy.close();
+    target.close();
+  }
+});
+
+/* ---------------- checksum helpers ---------------- */
+
+test('normalizeSha256 accepts digest and bare hex, rejects junk', () => {
+  const hex = 'a'.repeat(64);
+  assert.equal(normalizeSha256('sha256:' + hex), hex);
+  assert.equal(normalizeSha256(hex.toUpperCase()), hex);
+  assert.equal(normalizeSha256('sha256:nothex'), null);
+  assert.equal(normalizeSha256(''), null);
+  assert.equal(normalizeSha256(null), null);
+});
+
+test('parseSha256Sums handles sha256sum and release-notes formats', () => {
+  const h1 = '1'.repeat(64);
+  const h2 = '2'.repeat(64);
+  const h3 = '3'.repeat(64);
+  const sums = parseSha256Sums([
+    h1 + '  Portway-Setup-1.1.1.exe',
+    h2 + ' *Portway.exe',
+    'cloudflared-windows-amd64.exe: ' + h3,
+    'garbage line',
+    ''
+  ].join('\n'));
+  assert.equal(findChecksum(sums, 'Portway-Setup-1.1.1.exe'), h1);
+  assert.equal(findChecksum(sums, 'Portway.exe'), h2);
+  assert.equal(findChecksum(sums, 'cloudflared-windows-amd64.exe'), h3);
+  assert.equal(findChecksum(sums, 'missing.exe'), null);
+});
+
+test('verifyFileAgainstSums match and mismatch', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  try {
+    const file = path.join(dir, 'Portway.exe');
+    fs.writeFileSync(file, 'hello portway');
+    const good = sha256Hex('hello portway');
+    const sumsText = good + '  Portway.exe\n';
+    const ok = await verifyFileAgainstSums(file, 'Portway.exe', sumsText);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.actual, good);
+
+    const bad = await verifyFileAgainstSums(
+      file, 'Portway.exe', '0'.repeat(64) + '  Portway.exe\n');
+    assert.equal(bad.ok, false);
+    assert.equal(bad.found, true);
+
+    const missing = await verifyFileAgainstSums(file, 'Other.exe', sumsText);
+    assert.equal(missing.ok, false);
+    assert.equal(missing.found, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ---------------- cloudflared verified install ---------------- */
+
+test('pickCloudflaredAsset prefers API digest, falls back to notes', () => {
+  const digest = 'b'.repeat(64);
+  const notesHash = 'c'.repeat(64);
+  const release = {
+    body: 'SHA256 Checksums:\ncloudflared-windows-amd64.exe: ' + notesHash,
+    assets: [{
+      name: 'cloudflared-windows-amd64.exe',
+      browser_download_url: 'https://example.invalid/cf.exe',
+      size: 123,
+      digest: 'sha256:' + digest
+    }]
+  };
+  assert.equal(pickCloudflaredAsset(release).expectedSha256, digest);
+  delete release.assets[0].digest;
+  assert.equal(pickCloudflaredAsset(release).expectedSha256, notesHash);
+  assert.equal(pickCloudflaredAsset({ assets: [] }), null);
+});
+
+test('installOrUpdate refuses a checksum mismatch and deletes the file', async () => {
+  const payload = Buffer.from('tampered-cloudflared');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Length': payload.length });
+    res.end(payload);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  try {
+    const managed = managedBinPath(dir);
+    fs.mkdirSync(path.dirname(managed), { recursive: true });
+    fs.writeFileSync(managed, 'old-binary');
+    await assert.rejects(
+      installOrUpdate(dir, null, {
+        verify: false,
+        downloadUrl: 'http://127.0.0.1:' + server.address().port + '/cf.exe',
+        expectedSha256: '0'.repeat(64)
+      }),
+      /SHA-256 verification/
+    );
+    // Existing install untouched, download deleted.
+    assert.equal(fs.readFileSync(managed, 'utf8'), 'old-binary');
+    assert.equal(fs.existsSync(managed + '.download'), false);
+
+    // Matching checksum installs fine.
+    const good = crypto.createHash('sha256').update(payload).digest('hex');
+    const result = await installOrUpdate(dir, null, {
+      verify: false,
+      downloadUrl: 'http://127.0.0.1:' + server.address().port + '/cf.exe',
+      expectedSha256: good
+    });
+    assert.equal(result.sha256, good);
+    assert.deepEqual(fs.readFileSync(managed), payload);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ---------------- updater verified download ---------------- */
+
+test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async () => {
+  const payload = Buffer.from('portway-setup-bytes');
+  const good = crypto.createHash('sha256').update(payload).digest('hex');
+  let sumsHash = good;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/SHA256SUMS.txt') {
+      const body = sumsHash + '  Portway-Setup-1.1.1.exe\n';
+      res.writeHead(200, { 'Content-Length': Buffer.byteLength(body) });
+      res.end(body);
+      return;
+    }
+    res.writeHead(200, { 'Content-Length': payload.length });
+    res.end(payload);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  try {
+    const dest = path.join(dir, 'Portway-Setup-1.1.1.exe');
+    const result = await downloadUpdate(base + '/setup.exe', dest, null, {
+      assetName: 'Portway-Setup-1.1.1.exe',
+      checksumsUrl: base + '/SHA256SUMS.txt'
+    });
+    assert.equal(result.verified, true);
+    assert.equal(result.sha256, good);
+    assert.deepEqual(fs.readFileSync(dest), payload);
+
+    // verifyDownloadedUpdate agrees.
+    const check = await verifyDownloadedUpdate(dest, {
+      assetName: 'Portway-Setup-1.1.1.exe',
+      checksumsUrl: base + '/SHA256SUMS.txt'
+    });
+    assert.equal(check.ok, true);
+
+    // Tampered checksum -> download refused, nothing left behind.
+    sumsHash = '0'.repeat(64);
+    const dest2 = path.join(dir, 'again.exe');
+    await assert.rejects(
+      downloadUpdate(base + '/setup.exe', dest2, null, {
+        assetName: 'Portway-Setup-1.1.1.exe',
+        checksumsUrl: base + '/SHA256SUMS.txt'
+      }),
+      /SHA-256 verification/
+    );
+    assert.equal(fs.existsSync(dest2), false);
+    assert.equal(fs.existsSync(dest2 + '.download'), false);
+
+    const badCheck = await verifyDownloadedUpdate(dest, {
+      assetName: 'Portway-Setup-1.1.1.exe',
+      checksumsUrl: base + '/SHA256SUMS.txt'
+    });
+    assert.equal(badCheck.ok, false);
+    assert.equal(badCheck.found, true);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

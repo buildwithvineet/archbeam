@@ -1,11 +1,12 @@
 {
   "name": "portway",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Run local projects and share them instantly \u2014 quick tunnels, password-protected links, or your own domain. Windows desktop app built with Electron.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win",
+    "generate-icon": "node scripts/generate-icon.js",
+    "build": "node scripts/generate-icon.js && electron-builder --win",
     "test": "node --test \"tests/*.test.js\""
   },
   "keywords": [
@@ -39,7 +40,9 @@
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico",
+      "executableName": "Portway",
+      "signAndEditExecutable": true
     },
     "portable": {
       "artifactName": "Portway.exe"

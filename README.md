@@ -22,9 +22,11 @@ it on your own domain.
 
 Grab the latest build from the
 [**Releases**](https://github.com/buildwithvineet/portway/releases) page.
-The current release is **v1.1.0** — new dark UI, one-click cloudflared
-install, password-protected links, own-domain tunnels, QR sharing, and
-in-app update checks.
+The current release is **v1.1.1** — local-only panel state, sensitive-file
+blocking, password lockout, stop-all-tunnels, SHA-256 verified downloads,
+and a proper Windows name/icon, on top of the v1.1.0 dark UI, one-click
+cloudflared install, password-protected links, own-domain tunnels, QR
+sharing, and in-app update checks.
 
 | File | What it is |
 | --- | --- |
@@ -77,8 +79,9 @@ in-app update checks.
 
 ### Password-protect a link
 
-Turn on password protection before (or while) sharing and set a password.
-Visitors get a login page first and only reach your app after entering it.
+Turn on password protection before sharing and set a password.
+Visitors get a login page first and only reach your app after entering it;
+repeated wrong guesses trigger an escalating lockout (30s → 1m → 5m → 15m).
 See [How it works](#how-it-works) for what's happening under the hood.
 
 ### Share on your own domain (named tunnels)
@@ -99,7 +102,11 @@ That uses a Cloudflare *named tunnel*:
 ### Updates
 
 Portway checks GitHub Releases for new versions and offers the update
-inside the app. You can always download the latest build yourself from the
+inside the app. Downloaded updates (and cloudflared itself) are SHA-256
+verified against the checksums published with the official release before
+they run; Settings → Updates also has a **Verify download** button to
+re-check a downloaded file. You can always download the latest build
+yourself from the
 [Releases](https://github.com/buildwithvineet/portway/releases) page
 instead.
 
@@ -119,7 +126,17 @@ instead.
   cloudflared, with copy/open actions and live status. Quick tunnels for
   any localhost port, no project setup needed.
 - **Password-protected links** — put a password in front of a public link;
-  visitors log in before they reach your app.
+  visitors log in before they reach your app, and repeated wrong guesses
+  lock the login with an escalating timer.
+- **Sensitive files blocked** — `.env`, `.git`/`.svn` internals and private
+  keys are never served through a tunnel (per-project toggle, on by
+  default, changeable live). Normal site requests are unaffected.
+- **Local-only state** — a running project shows its localhost link first;
+  the public link appears only when you create one, so project and tunnel
+  state are never confused. With 2+ tunnels live, **Stop all tunnels**
+  closes every public link at once.
+- **Verified downloads** — cloudflared and Portway updates are SHA-256
+  checked against the official GitHub release checksums before running.
 - **Your own domain** — named tunnels let you share on a hostname you own
   after logging in to Cloudflare.
 - **QR code share** — every live link gets a QR code for opening it on your
@@ -174,13 +191,20 @@ official `cloudflared` program on your machine:
   entry files to infer the stack, package manager, start command, and port.
 - The **renderer** is the UI, talking to the main process through a small,
   context-isolated preload bridge.
-- **Password protection** runs as a small local reverse proxy on your PC:
-  the tunnel points at the proxy instead of your app, the proxy serves a
-  login page, and only requests with a valid login cookie (or HTTP Basic
-  auth) are passed through to your app — including WebSocket connections,
-  so hot-reload and live features keep working. The password never leaves
-  your machine except when a visitor types it into the login page through
-  the tunnel.
+- **Guard proxy** — a small local reverse proxy always sits between
+  cloudflared and your app. It blocks sensitive paths (`.env*`, `.git/*`,
+  `.svn/*`, private keys — including percent-encoded variants) with a
+  plain 404, counts requests, and — when password protection is on —
+  serves a login page so only requests with a valid login cookie (or HTTP
+  Basic auth) reach your app, including WebSocket connections, so
+  hot-reload and live features keep working. Wrong password guesses are
+  rate-limited with an escalating lockout. The password never leaves your
+  machine except when a visitor types it into the login page through the
+  tunnel.
+- **Verified binaries** — when Portway downloads cloudflared or an update
+  of itself, it checks the file's SHA-256 against the checksum published
+  with the official GitHub release (asset digest / `SHA256SUMS.txt`) and
+  refuses to run anything that doesn't match.
 - **Named tunnels** store no Cloudflare credentials in Portway. Logging in
   authorizes `cloudflared` itself, which manages its own `cert.pem`;
   Portway just asks cloudflared to create the tunnel and route the DNS.
@@ -202,9 +226,13 @@ npm test         # run the test suite
 npm run build    # build the Windows executable into dist/
 ```
 
-`npm run build` uses [electron-builder](https://www.electron.build/) to
-produce the portable `Portway.exe` (and the unpacked app under
-`dist/win-unpacked/`) in `dist/`. The installer
+`npm run build` first generates the app icon
+(`scripts/generate-icon.js` — multi-size `build/icon.ico` plus the in-app
+PNG, no binary assets in the repo), then uses
+[electron-builder](https://www.electron.build/) to produce the portable
+`Portway.exe` (and the unpacked app under `dist/win-unpacked/`) in
+`dist/`, with the Portway icon and product metadata embedded in the
+executable. The installer
 (`Portway-Setup-<version>.exe`) is a custom WinForms app in
 [`installer/`](installer/) with the unpacked app embedded as a payload;
 `installer/build.ps1` compiles it with the inbox .NET Framework C#

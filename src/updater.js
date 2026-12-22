@@ -9,7 +9,9 @@
  * preferred, portable Portway.exe as fallback). downloadUpdate() fetches
  * that asset (following redirects, with progress) via a .download
  * temp file renamed into place, so a half-finished download never
- * looks like a complete installer.
+ * looks like a complete installer. Downloads are SHA-256 verified
+ * against the release's SHA256SUMS.txt (or the GitHub asset digest)
+ * before they are offered to run; a mismatch is deleted and refused.
  *
  * Node built-ins only.
  */
@@ -18,6 +20,12 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const https = require('https');
+const {
+  normalizeSha256,
+  parseSha256Sums,
+  findChecksum,
+  verifyFile
+} = require('./checksum');
 
 const USER_AGENT = 'Portway';
 const GITHUB_API = 'https://api' + '.github.com';
@@ -100,6 +108,75 @@ function httpsGetJson(url) {
   });
 }
 
+/** GET a text file (e.g. SHA256SUMS.txt), following redirects. */
+function httpsGetText(url, redirectsLeft) {
+  if (redirectsLeft === undefined) redirectsLeft = 5;
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try { parsed = new URL(url); } catch {
+      reject(new Error('Invalid URL: ' + url));
+      return;
+    }
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      parsed,
+      { headers: { 'User-Agent': USER_AGENT }, timeout: 30000 },
+      (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            reject(new Error('Too many redirects fetching checksums'));
+            return;
+          }
+          resolve(httpsGetText(new URL(res.headers.location, parsed).toString(), redirectsLeft - 1));
+          return;
+        }
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) {
+            reject(new Error('Could not fetch checksums (HTTP ' + res.statusCode + ')'));
+            return;
+          }
+          resolve(body);
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Timed out fetching checksums')));
+    req.on('error', (err) => reject(new Error('Could not fetch checksums: ' + err.message)));
+  });
+}
+
+/**
+ * Resolve the expected SHA-256 for an asset: explicit digest first,
+ * then the release's SHA256SUMS.txt. Returns null when neither source
+ * has a checksum for the asset.
+ */
+async function resolveExpectedSha256(options) {
+  const opts = options || {};
+  const direct = normalizeSha256(opts.expectedSha256);
+  if (direct) return direct;
+  if (opts.checksumsUrl && opts.assetName) {
+    const text = await httpsGetText(opts.checksumsUrl);
+    return findChecksum(parseSha256Sums(text), opts.assetName);
+  }
+  return null;
+}
+
+/**
+ * Verify an already-downloaded update file against the official
+ * release checksum. Used by Settings → Updates → Verify download and
+ * re-checked before the update is opened.
+ * @returns {Promise<{ok:boolean, actual:string, expected:string|null,
+ *   found:boolean}>}
+ */
+async function verifyDownloadedUpdate(filePath, options) {
+  const expected = await resolveExpectedSha256(options);
+  const result = await verifyFile(filePath, expected);
+  return { ...result, found: Boolean(expected) };
+}
+
 /**
  * Pick the asset an update should download: the installer
  * (Portway-Setup-<version>.exe) when the release has one, else the
@@ -120,7 +197,9 @@ function pickUpdateAsset(assets) {
  * @param {string} [repo] "owner/name"
  * @returns {Promise<{currentVersion:string, latestVersion:string,
  *   updateAvailable:boolean, releaseName:string, notes:string,
- *   releaseUrl:string, asset:{name:string,url:string,size:number}|null}>}
+ *   releaseUrl:string,
+ *   asset:{name:string,url:string,size:number,digest:string|null}|null,
+ *   checksums:{name:string,url:string}|null}>}
  */
 async function checkForUpdate(currentVersion, repo) {
   const slug = repo || 'buildwithvineet/portway';
@@ -134,6 +213,7 @@ async function checkForUpdate(currentVersion, repo) {
 
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const chosen = pickUpdateAsset(assets);
+  const sumsAsset = assets.find((a) => a && a.name === 'SHA256SUMS.txt') || null;
 
   return {
     currentVersion,
@@ -146,8 +226,12 @@ async function checkForUpdate(currentVersion, repo) {
       ? {
           name: chosen.name,
           url: chosen.browser_download_url,
-          size: chosen.size || null
+          size: chosen.size || null,
+          digest: normalizeSha256(chosen.digest)
         }
+      : null,
+    checksums: sumsAsset
+      ? { name: sumsAsset.name, url: sumsAsset.browser_download_url }
       : null
   };
 }
@@ -157,15 +241,44 @@ async function checkForUpdate(currentVersion, repo) {
  * renamed into place on success), following redirects and reporting
  * {downloadedBytes, totalBytes, percent} progress.
  *
- * @returns {Promise<{path: string, size: number}>}
+ * When options carry a checksum source ({expectedSha256} and/or
+ * {checksumsUrl, assetName}) the download is SHA-256 verified before
+ * it is renamed into place; a mismatch (or a missing published
+ * checksum) deletes the file and throws — an unverified update is
+ * never offered to run.
+ *
+ * @returns {Promise<{path: string, size: number, sha256: string|null,
+ *   verified: boolean}>}
  */
-async function downloadUpdate(assetUrl, destPath, onProgress) {
+async function downloadUpdate(assetUrl, destPath, onProgress, options) {
   await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
   const tempPath = destPath + '.download';
   try {
     const { size } = await downloadToFile(assetUrl, tempPath, onProgress, 5);
+    let sha256 = null;
+    let verified = false;
+    if (options && (options.expectedSha256 || options.checksumsUrl)) {
+      const expected = await resolveExpectedSha256(options);
+      if (!expected) {
+        throw new Error(
+          'No published SHA-256 checksum was found for ' +
+          (options.assetName || 'the update') +
+          ' in the official release, so the download was refused.'
+        );
+      }
+      const result = await verifyFile(tempPath, expected);
+      sha256 = result.actual;
+      if (!result.ok) {
+        throw new Error(
+          'Downloaded update failed SHA-256 verification (expected ' +
+          expected + ', got ' + result.actual + '). The file was deleted; ' +
+          'please download it again.'
+        );
+      }
+      verified = true;
+    }
     await fs.promises.rename(tempPath, destPath);
-    return { path: destPath, size };
+    return { path: destPath, size, sha256, verified };
   } catch (err) {
     await fs.promises.unlink(tempPath).catch(() => {});
     throw err;
@@ -244,5 +357,7 @@ module.exports = {
   compareSemver,
   pickUpdateAsset,
   checkForUpdate,
-  downloadUpdate
+  downloadUpdate,
+  verifyDownloadedUpdate,
+  resolveExpectedSha256
 };

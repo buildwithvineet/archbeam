@@ -429,7 +429,7 @@ namespace PortwaySetup
                     "\"" + Path.Combine(installDir, "Uninstall.exe") + "\" --uninstall");
                 key.SetValue("QuietUninstallString",
                     "\"" + Path.Combine(installDir, "Uninstall.exe") + "\" --uninstall /S");
-                key.SetValue("DisplayIcon", Path.Combine(installDir, "Portway.exe"));
+                key.SetValue("DisplayIcon", Path.Combine(installDir, "Portway.exe") + ",0");
                 key.SetValue("EstimatedSize", (int)(payloadBytes / 1024), RegistryValueKind.DWord);
                 key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -459,6 +459,97 @@ namespace PortwaySetup
             finally
             {
                 Marshal.ReleaseComObject(shell);
+            }
+            // Stamp the shortcut with Portway's AppUserModelID (matching
+            // build.appId / app.setAppUserModelId in the app) so the
+            // taskbar, jump list and Start search group it as "Portway"
+            // with the Portway icon — never "Electron". Best-effort: a
+            // failure here must not fail the install.
+            TrySetShortcutAppUserModelId(linkPath, "com.portway.tunnelmanager");
+        }
+
+        // ---- AppUserModelID on .lnk via IPropertyStore (best-effort) ----
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct PropertyKey
+        {
+            public Guid FmtId;
+            public uint Pid;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PropVariant
+        {
+            public ushort Vt;
+            public ushort Reserved1;
+            public ushort Reserved2;
+            public ushort Reserved3;
+            public IntPtr PointerValue;
+            public IntPtr PointerValue2;
+        }
+
+        [ComImport]
+        [Guid("0000010b-0000-0000-c000-000000000046")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IPersistFile
+        {
+            void GetClassID(out Guid classId);
+            [PreserveSig] int IsDirty();
+            void Load([MarshalAs(UnmanagedType.LPWStr)] string fileName, uint mode);
+            void Save([MarshalAs(UnmanagedType.LPWStr)] string fileName,
+                [MarshalAs(UnmanagedType.Bool)] bool remember);
+            void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string fileName);
+            void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string fileName);
+        }
+
+        [ComImport]
+        [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IPropertyStore
+        {
+            void GetCount(out uint count);
+            void GetAt(uint index, out PropertyKey key);
+            void GetValue(ref PropertyKey key, out PropVariant value);
+            void SetValue(ref PropertyKey key, ref PropVariant value);
+            void Commit();
+        }
+
+        private static void TrySetShortcutAppUserModelId(string linkPath, string appId)
+        {
+            object link = null;
+            IntPtr valuePtr = IntPtr.Zero;
+            try
+            {
+                Type shellLinkType = Type.GetTypeFromCLSID(
+                    new Guid("00021401-0000-0000-c000-000000000046"));
+                link = Activator.CreateInstance(shellLinkType);
+                IPersistFile persist = (IPersistFile)link;
+                persist.Load(linkPath, 0);
+                IPropertyStore store = (IPropertyStore)link;
+                PropertyKey key = new PropertyKey
+                {
+                    // PKEY_AppUserModel_ID
+                    FmtId = new Guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"),
+                    Pid = 5
+                };
+                valuePtr = Marshal.StringToCoTaskMemUni(appId);
+                PropVariant value = new PropVariant
+                {
+                    Vt = 31, // VT_LPWSTR
+                    PointerValue = valuePtr
+                };
+                store.SetValue(ref key, ref value);
+                store.Commit();
+                persist.Save(linkPath, true);
+            }
+            catch
+            {
+                // Non-fatal: the shortcut still works without the stamp.
+            }
+            finally
+            {
+                if (valuePtr != IntPtr.Zero) Marshal.FreeCoTaskMem(valuePtr);
+                if (link != null) Marshal.ReleaseComObject(link);
             }
         }
 

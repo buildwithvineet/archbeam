@@ -4,7 +4,9 @@
  * cloudflared binary management for Portway: resolve which binary to
  * use (managed copy in <userData>/bin first), report its version,
  * check GitHub for a newer release, and install/update the managed
- * copy safely (download to temp, verify, .bak rollback).
+ * copy safely (download to temp, SHA-256 verify against the official
+ * release checksum, run-verify, .bak rollback). A download whose
+ * checksum does not match the published one is deleted and refused.
  * Node built-ins only; safe to require/test on Linux.
  */
 
@@ -13,6 +15,9 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const { execFile, spawnSync } = require('child_process');
+const { normalizeSha256, parseSha256Sums, findChecksum, verifyFile } = require('./checksum');
+
+const ASSET_NAME = 'cloudflared-windows-amd64.exe';
 
 const USER_AGENT = 'Portway';
 const LATEST_RELEASE_API =
@@ -189,6 +194,30 @@ async function checkLatest(currentVersion) {
   };
 }
 
+/**
+ * Pick the Windows amd64 asset from a cloudflared release object and
+ * resolve its expected SHA-256: the GitHub API asset digest first
+ * (strongest, computed by GitHub), then the "SHA256 Checksums" list
+ * Cloudflare publishes in the release notes.
+ * @returns {{name:string, url:string, size:number|null,
+ *   expectedSha256:string|null}|null}
+ */
+function pickCloudflaredAsset(release) {
+  const assets = release && Array.isArray(release.assets) ? release.assets : [];
+  const asset = assets.find((a) => a && a.name === ASSET_NAME);
+  if (!asset || !asset.browser_download_url) return null;
+  let expectedSha256 = normalizeSha256(asset.digest);
+  if (!expectedSha256 && release.body) {
+    expectedSha256 = findChecksum(parseSha256Sums(release.body), ASSET_NAME);
+  }
+  return {
+    name: asset.name,
+    url: asset.browser_download_url,
+    size: asset.size || null,
+    expectedSha256
+  };
+}
+
 /** Download url to destPath following redirects, with progress. */
 function downloadToFile(url, destPath, onProgress, redirectsLeft) {
   if (redirectsLeft === undefined) redirectsLeft = 5;
@@ -261,26 +290,67 @@ function downloadToFile(url, destPath, onProgress, redirectsLeft) {
 
 /**
  * Install/update the managed cloudflared from the official latest
- * release asset. Verifies the download runs before swapping it in
- * (existing install untouched on verify failure), backs the old copy
- * up to .bak during the swap, re-verifies, restores on failure.
+ * release asset. The download's SHA-256 must match the checksum
+ * published with the official release (GitHub asset digest, falling
+ * back to the release-notes checksum list) or it is deleted and
+ * refused — nothing unverified is ever executed. Then verifies the
+ * download runs before swapping it in (existing install untouched on
+ * any failure), backs the old copy up to .bak during the swap,
+ * re-verifies, restores on failure.
  *
  * @param {string} userDataDir
  * @param {Function} [onProgress] ({downloadedBytes,totalBytes,percent})
- * @param {object} [options] {verify=false to skip, downloadUrl override}
- * @returns {Promise<{version: string|null, path: string}>}
+ * @param {object} [options] {verify=false to skip the run check,
+ *   downloadUrl + expectedSha256 overrides for tests}
+ * @returns {Promise<{version: string|null, path: string, sha256: string|null}>}
  */
 async function installOrUpdate(userDataDir, onProgress, options) {
   if (!userDataDir) throw new Error('installOrUpdate requires a userDataDir');
   options = options || {};
   const verify = options.verify !== false;
-  const url = options.downloadUrl || DOWNLOAD_URL;
+  let url = options.downloadUrl || null;
+  let expectedSha256 = normalizeSha256(options.expectedSha256);
+  if (!url) {
+    // Resolve the exact asset + its published checksum from the
+    // official release first, so what we download is what we verify.
+    const release = await httpsGetJson(LATEST_RELEASE_API);
+    const asset = pickCloudflaredAsset(release);
+    if (!asset) {
+      throw new Error(
+        'The latest cloudflared release does not include ' + ASSET_NAME +
+        '; install cloudflared manually (winget install --id Cloudflare.cloudflared).'
+      );
+    }
+    if (!asset.expectedSha256) {
+      throw new Error(
+        'Could not find a published SHA-256 checksum for ' + ASSET_NAME +
+        ' in the official cloudflared release, so Portway will not download it. ' +
+        'Install cloudflared manually (winget install --id Cloudflare.cloudflared).'
+      );
+    }
+    url = asset.url;
+    expectedSha256 = asset.expectedSha256;
+  }
   const dest = managedBinPath(userDataDir);
   const downloadPath = dest + '.download';
   const backupPath = dest + '.bak';
 
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   await downloadToFile(url, downloadPath, onProgress);
+
+  let sha256 = null;
+  if (expectedSha256) {
+    const result = await verifyFile(downloadPath, expectedSha256);
+    sha256 = result.actual;
+    if (!result.ok) {
+      await fs.promises.unlink(downloadPath).catch(() => {});
+      throw new Error(
+        'Downloaded cloudflared failed SHA-256 verification (expected ' +
+        expectedSha256 + ', got ' + result.actual + '). The file was deleted ' +
+        'and nothing was installed. Please try again.'
+      );
+    }
+  }
 
   let version = null;
   if (verify) {
@@ -318,10 +388,12 @@ async function installOrUpdate(userDataDir, onProgress, options) {
   }
 
   await fs.promises.unlink(backupPath).catch(() => {});
-  return { version, path: dest };
+  return { version, path: dest, sha256 };
 }
 
 module.exports = {
+  ASSET_NAME,
+  pickCloudflaredAsset,
   managedBinPath,
   resolveCloudflaredBin,
   parseVersion,

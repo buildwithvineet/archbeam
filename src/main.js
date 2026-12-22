@@ -24,6 +24,7 @@ const runtimeState = new Map();
 const quickTunnels = new Map();
 const intentionalStops = new Set();
 let downloadedUpdatePath = null;
+let downloadedUpdateInfo = null; // {path, assetName, version, checksumsUrl, expectedSha256}
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
@@ -69,6 +70,7 @@ function loadProjects() {
         restartOnCrash: false,
         passwordEnabled: false,
         password: '',
+        blockSensitiveFiles: true,
         namedTunnel: null,
         ...p,
         services: Array.isArray(p.services) && p.services.length > 0
@@ -93,7 +95,7 @@ function getRuntime(projectId) {
       services: new Map(),
       tunnelProc: null, tunnelPid: null, tunnelUrl: null,
       tunnelStatus: 'idle', tunnelKind: null,
-      proxy: null, passwordProtected: false,
+      proxy: null, passwordProtected: false, blockSensitiveFiles: true,
       startedAt: null, logs: []
     });
   }
@@ -140,6 +142,9 @@ function serializeProject(p) {
     tunnelKind: rt.tunnelKind,
     tunnelPid: rt.tunnelPid,
     passwordProtected: rt.passwordProtected,
+    blockSensitiveFiles: rt.tunnelStatus !== 'idle'
+      ? rt.blockSensitiveFiles
+      : p.blockSensitiveFiles !== false,
     requestCount: rt.proxy && rt.proxy.getRequestCount ? rt.proxy.getRequestCount() : 0,
     logs: rt.logs
   };
@@ -288,7 +293,7 @@ async function requireCloudflared() {
   return resolved.path;
 }
 
-// options: {passwordEnabled, password, kind: 'quick'|'named'}
+// options: {passwordEnabled, password, blockSensitiveFiles, kind: 'quick'|'named'}
 async function createTunnel(projectId, options = {}) {
   const project = projects.find((p) => p.id === projectId);
   if (!project) throw new Error('Project not found');
@@ -305,20 +310,37 @@ async function createTunnel(projectId, options = {}) {
 
   const passwordEnabled = options.passwordEnabled !== undefined
     ? Boolean(options.passwordEnabled) : Boolean(project.passwordEnabled);
-  let targetUrl = `http://localhost:${project.port}`;
+  const blockSensitiveFiles = options.blockSensitiveFiles !== undefined
+    ? Boolean(options.blockSensitiveFiles)
+    : project.blockSensitiveFiles !== false;
+  if (project.blockSensitiveFiles !== blockSensitiveFiles) {
+    project.blockSensitiveFiles = blockSensitiveFiles;
+    saveProjects();
+  }
+  let password = '';
   if (passwordEnabled) {
-    let password = options.password || project.password || '';
+    password = options.password || project.password || '';
     if (!password) password = generatePassword();
     if (project.password !== password || project.passwordEnabled !== true) {
       project.password = password;
       project.passwordEnabled = true;
       saveProjects();
     }
-    rt.proxy = await createPasswordProxy({ targetPort: Number(project.port), password });
-    rt.passwordProtected = true;
-    targetUrl = rt.proxy.url;
-    appendLog(projectId, '[tunnel] password protection on (local login proxy)');
   }
+  // The guard proxy always fronts the tunnel (even with no password
+  // and blocking off) so the sensitive-files toggle can be flipped
+  // live without restarting the tunnel, and request counting works.
+  rt.proxy = await createPasswordProxy({
+    targetPort: Number(project.port),
+    password: passwordEnabled ? password : undefined,
+    blockSensitiveFiles
+  });
+  rt.passwordProtected = passwordEnabled;
+  rt.blockSensitiveFiles = blockSensitiveFiles;
+  const targetUrl = rt.proxy.url;
+  appendLog(projectId,
+    `[tunnel] guard proxy on (password ${passwordEnabled ? 'on' : 'off'}, ` +
+    `sensitive files ${blockSensitiveFiles ? 'blocked' : 'allowed'})`);
 
   let args;
   let publicUrl = null;
@@ -409,7 +431,8 @@ function serializeQuickTunnels() {
     id: qt.id, targetUrl: qt.targetUrl, port: qt.port,
     tunnelUrl: qt.tunnelUrl, tunnelStatus: qt.tunnelStatus,
     error: qt.error || null,
-    passwordProtected: Boolean(qt.proxy),
+    passwordProtected: Boolean(qt.password),
+    blockSensitiveFiles: qt.blockSensitiveFiles !== false,
     password: qt.password || ''
   }));
 }
@@ -443,14 +466,20 @@ async function createQuickTunnel(rawInput, options = {}) {
   const qt = {
     id, targetUrl, port, tunnelProc: null, tunnelPid: null,
     tunnelUrl: null, tunnelStatus: 'connecting', error: null,
-    proxy: null, password: ''
+    proxy: null, password: '',
+    blockSensitiveFiles: options.blockSensitiveFiles !== false
   };
   if (options.passwordEnabled) {
     qt.password = options.password || generatePassword();
-    qt.proxy = await createPasswordProxy({ targetPort: port, password: qt.password });
-    targetUrl = qt.proxy.url;
-    qt.targetUrl = `http://localhost:${port}`;
   }
+  // Guard proxy always fronts quick tunnels too (see createTunnel).
+  qt.proxy = await createPasswordProxy({
+    targetPort: port,
+    password: qt.password || undefined,
+    blockSensitiveFiles: qt.blockSensitiveFiles
+  });
+  targetUrl = qt.proxy.url;
+  qt.targetUrl = `http://localhost:${port}`;
   quickTunnels.set(id, qt);
   broadcastQuickTunnels();
 
@@ -499,6 +528,21 @@ function activeCounts() {
     if (qt.tunnelStatus !== 'idle') tunnels += 1;
   }
   return { tunnels, runningProjects };
+}
+
+async function stopAllTunnels() {
+  const tasks = [];
+  for (const p of projects) {
+    const rt = getRuntime(p.id);
+    if (rt.tunnelStatus !== 'idle') tasks.push(terminateTunnel(p.id));
+  }
+  for (const id of Array.from(quickTunnels.keys())) {
+    tasks.push(terminateQuickTunnel(id));
+  }
+  await Promise.all(tasks);
+  broadcastState();
+  broadcastQuickTunnels();
+  return activeCounts();
 }
 
 async function cleanupAllProcesses() {
@@ -555,10 +599,23 @@ function showWindow() {
   mainWindow.focus();
 }
 
+function appIcon() {
+  // Generated at build time by scripts/generate-icon.js and shipped
+  // in the app; falls back to the embedded PNG in dev checkouts.
+  try {
+    const iconPath = path.join(__dirname, 'assets', 'icon.png');
+    if (fs.existsSync(iconPath)) {
+      const img = nativeImage.createFromPath(iconPath);
+      if (!img.isEmpty()) return img;
+    }
+  } catch { /* fall through */ }
+  return nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`);
+}
+
 function ensureTray() {
   if (tray || !settings.tray) return;
   try {
-    const icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`);
+    const icon = appIcon();
     tray = new Tray(icon);
     tray.on('click', () => showWindow());
     tray.on('double-click', () => showWindow());
@@ -600,7 +657,7 @@ function createWindow() {
     title: 'Portway — Local Project Runner & Cloudflare Tunnel',
     autoHideMenuBar: true,
     backgroundColor: '#0a0d10',
-    icon: nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`),
+    icon: appIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -638,6 +695,12 @@ async function silentUpdateCheck() {
       : null;
     saveSettings();
   } catch { /* offline etc. — stay silent */ }
+}
+
+if (process.platform === 'win32') {
+  // Matches build.appId so the taskbar groups/pins Portway under its
+  // own name and icon instead of "Electron".
+  app.setAppUserModelId('com.portway.tunnelmanager');
 }
 
 app.whenReady().then(() => {
@@ -724,6 +787,7 @@ ipcMain.handle('projects:add', async (_event, data) => {
     restartOnCrash: Boolean(data.restartOnCrash),
     passwordEnabled: Boolean(data.passwordEnabled),
     password: data.password || '',
+    blockSensitiveFiles: data.blockSensitiveFiles !== false,
     namedTunnel: data.namedTunnel || null,
     services: Array.isArray(data.services) && data.services.length > 0
       ? normalizeServices(data.services)
@@ -748,6 +812,8 @@ ipcMain.handle('projects:update', async (_event, data) => {
     restartOnCrash: data.restartOnCrash !== undefined ? Boolean(data.restartOnCrash) : existing.restartOnCrash,
     passwordEnabled: data.passwordEnabled !== undefined ? Boolean(data.passwordEnabled) : existing.passwordEnabled,
     password: data.password !== undefined ? data.password : existing.password,
+    blockSensitiveFiles: data.blockSensitiveFiles !== undefined
+      ? Boolean(data.blockSensitiveFiles) : existing.blockSensitiveFiles !== false,
     namedTunnel: data.namedTunnel !== undefined ? data.namedTunnel : existing.namedTunnel,
     services: Array.isArray(data.services) && data.services.length > 0
       ? normalizeServices(data.services) : existing.services
@@ -798,6 +864,22 @@ ipcMain.handle('projects:open-editor', async (_event, id) => {
 // ---------- IPC: tunnels ----------
 ipcMain.handle('tunnel:create', async (_event, id, options) => createTunnel(id, options || {}));
 ipcMain.handle('tunnel:terminate', async (_event, id) => { await terminateTunnel(id); return true; });
+ipcMain.handle('tunnel:stop-all', async () => stopAllTunnels());
+ipcMain.handle('tunnel:set-block-sensitive', async (_event, id, enabled) => {
+  const project = projects.find((p) => p.id === id);
+  if (!project) return false;
+  const value = Boolean(enabled);
+  project.blockSensitiveFiles = value;
+  saveProjects();
+  const rt = getRuntime(id);
+  rt.blockSensitiveFiles = value;
+  if (rt.proxy && rt.proxy.setBlockSensitiveFiles) {
+    rt.proxy.setBlockSensitiveFiles(value);
+    appendLog(id, `[tunnel] sensitive files ${value ? 'blocked' : 'allowed'} (live)`);
+  }
+  broadcastState();
+  return true;
+});
 ipcMain.handle('quickTunnel:list', () => serializeQuickTunnels());
 ipcMain.handle('quickTunnel:create', async (_event, input, options) => createQuickTunnel(input, options || {}));
 ipcMain.handle('quickTunnel:terminate', async (_event, id) => terminateQuickTunnel(id));
@@ -885,20 +967,85 @@ ipcMain.handle('update:check', async () => {
 ipcMain.handle('update:download', async () => {
   const result = await updater.checkForUpdate(app.getVersion());
   if (!result.updateAvailable || !result.asset) throw new Error('No update available to download.');
-  const dest = path.join(app.getPath('downloads'), `Portway-${result.latestVersion}.exe`);
+  const dest = path.join(app.getPath('downloads'), result.asset.name);
+  const verifyOptions = {
+    assetName: result.asset.name,
+    expectedSha256: result.asset.digest || undefined,
+    checksumsUrl: result.checksums ? result.checksums.url : undefined
+  };
+  if (!verifyOptions.expectedSha256 && !verifyOptions.checksumsUrl) {
+    throw new Error('The latest release has no published SHA-256 checksums, so Portway will not download the update automatically. Download it from the GitHub release page instead.');
+  }
   const downloaded = await updater.downloadUpdate(result.asset.url, dest, (p) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update:progress', p);
     }
-  });
+  }, verifyOptions);
   if (result.asset.size && downloaded.size !== result.asset.size) {
+    await fs.promises.unlink(downloaded.path).catch(() => {});
     throw new Error(`Downloaded file size (${downloaded.size}) does not match the release asset (${result.asset.size}). Please try again.`);
   }
   downloadedUpdatePath = downloaded.path;
-  return { path: downloaded.path, size: downloaded.size, version: result.latestVersion };
+  downloadedUpdateInfo = {
+    path: downloaded.path,
+    assetName: result.asset.name,
+    version: result.latestVersion,
+    checksumsUrl: verifyOptions.checksumsUrl || null,
+    expectedSha256: verifyOptions.expectedSha256 || null,
+    sha256: downloaded.sha256
+  };
+  return {
+    path: downloaded.path, size: downloaded.size,
+    version: result.latestVersion, verified: downloaded.verified,
+    sha256: downloaded.sha256
+  };
+});
+ipcMain.handle('update:verify', async () => {
+  if (downloadedUpdateInfo && fs.existsSync(downloadedUpdateInfo.path)) {
+    const result = await updater.verifyDownloadedUpdate(downloadedUpdateInfo.path, {
+      assetName: downloadedUpdateInfo.assetName,
+      expectedSha256: downloadedUpdateInfo.expectedSha256 || undefined,
+      checksumsUrl: downloadedUpdateInfo.checksumsUrl || undefined
+    });
+    return {
+      ...result,
+      file: downloadedUpdateInfo.assetName,
+      version: downloadedUpdateInfo.version,
+      message: result.ok
+        ? 'Verified — this download matches the official GitHub release checksum.'
+        : result.found
+          ? 'Checksum mismatch — this file does not match the official release. Do not run it; download it again.'
+          : 'No published checksum found for this download in the official release.'
+    };
+  }
+  // Nothing downloaded yet: report whether the latest release even
+  // publishes checksums to verify against.
+  const latest = await updater.checkForUpdate(app.getVersion());
+  const available = Boolean(latest.checksums || (latest.asset && latest.asset.digest));
+  return {
+    ok: false,
+    found: available,
+    file: null,
+    version: latest.latestVersion,
+    message: available
+      ? `No update downloaded yet. Portway v${latest.latestVersion} publishes SHA-256 checksums — downloads are verified automatically, and you can re-check here after downloading.`
+      : 'No update downloaded yet, and the latest release does not publish SHA-256 checksums to verify against.'
+  };
 });
 ipcMain.handle('update:open', async () => {
   if (!downloadedUpdatePath || !fs.existsSync(downloadedUpdatePath)) return false;
+  if (downloadedUpdateInfo) {
+    // Re-verify right before running: the file could have been
+    // swapped on disk since it was downloaded.
+    const result = await updater.verifyDownloadedUpdate(downloadedUpdateInfo.path, {
+      assetName: downloadedUpdateInfo.assetName,
+      expectedSha256: downloadedUpdateInfo.expectedSha256 || undefined,
+      checksumsUrl: downloadedUpdateInfo.checksumsUrl || undefined
+    });
+    if (!result.ok) {
+      throw new Error('The downloaded update no longer matches the official release checksum, so Portway will not open it. Please download it again.');
+    }
+  }
   const err = await shell.openPath(downloadedUpdatePath);
   return !err;
 });

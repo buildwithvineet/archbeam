@@ -1,13 +1,22 @@
 'use strict';
 
 /**
- * Password gate for shared tunnels.
+ * Guard proxy for shared tunnels.
  *
  * Sits between cloudflared and the dev server: cloudflared points at
  * this proxy (127.0.0.1, ephemeral port), the proxy points at the real
- * target. Visitors get a login page (or can use HTTP Basic Auth with
- * any username); after entering the password they get an HMAC cookie
- * and requests — including WebSocket upgrades for HMR — pass through.
+ * target. It always fronts a tunnel and provides two independent
+ * protections:
+ *
+ *   - Sensitive-file blocking (default on, toggleable live): requests
+ *     for .env files, .git/.svn internals and private keys get a plain
+ *     404 and never reach the dev server. Normal site requests are
+ *     unaffected — a browser never asks for those paths.
+ *   - Optional password gate: visitors get a login page (or can use
+ *     HTTP Basic Auth with any username); after entering the password
+ *     they get an HMAC cookie and requests — including WebSocket
+ *     upgrades for HMR — pass through. Repeated wrong guesses trigger
+ *     an escalating lockout (see LOCKOUT_DURATIONS_MS).
  *
  * Node built-ins only.
  */
@@ -18,6 +27,50 @@ const crypto = require('crypto');
 
 const COOKIE_NAME = 'portway_auth';
 const LOGIN_PATH = '/__portway_login';
+
+/** Wrong guesses allowed before a lockout kicks in. */
+const LOCKOUT_THRESHOLD = 5;
+/** Escalating lockout durations; the last one is the cap. */
+const LOCKOUT_DURATIONS_MS = [30 * 1000, 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+
+/**
+ * Is this request path a sensitive file that must never be served
+ * through a tunnel? The list is deliberately narrow — .env files,
+ * VCS internals, private keys — so normal assets (config.json,
+ * app.js, images, API routes) are never affected.
+ *
+ * The path is normalised first (repeated percent-decoding, backslash
+ * folding, dot-segment resolution, case folding) so encoded or
+ * traversal variants like /%2eenv, /..%2f.env or /%2e%2e/.git/config
+ * cannot slip past.
+ */
+function isSensitivePath(rawPath) {
+  let pathname = String(rawPath || '/').split('?')[0].split('#')[0];
+  for (let i = 0; i < 3; i++) {
+    try {
+      const decoded = decodeURIComponent(pathname);
+      if (decoded === pathname) break;
+      pathname = decoded;
+    } catch {
+      break; // malformed escape: judge what we have
+    }
+  }
+  pathname = pathname.replace(/\\/g, '/');
+  const segments = [];
+  for (const seg of pathname.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { segments.pop(); continue; }
+    segments.push(seg.toLowerCase());
+  }
+  for (const seg of segments) {
+    if (seg === '.env' || seg.startsWith('.env.') || seg === '.envrc') return true;
+    if (seg === '.git' || seg === '.svn') return true;
+  }
+  const base = segments.length ? segments[segments.length - 1] : '';
+  if (/^(id_rsa|id_dsa|id_ecdsa|id_ed25519)$/.test(base)) return true;
+  if (/\.(pem|key|p12|pfx)$/.test(base)) return true;
+  return false;
+}
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -76,7 +129,7 @@ function sanitizeNext(next) {
   return next;
 }
 
-function loginPage(next, error) {
+function loginPage(next, error, waitSeconds) {
   const errorHtml = error
     ? '<p class="error" role="alert">' + escapeHtml(error) + '</p>'
     : '';
@@ -106,6 +159,10 @@ function loginPage(next, error) {
     '<h1><span class="accent">Portway</span> — password required</h1>' +
     '<p>This shared preview is password protected. Enter the password to continue.</p>' +
     errorHtml +
+    (waitSeconds
+      ? '<p class="error" role="alert">Too many wrong attempts. Try again in ' +
+        waitSeconds + ' second' + (waitSeconds === 1 ? '' : 's') + '.</p>'
+      : '') +
     '<form method="POST" action="' + LOGIN_PATH + '">' +
     '<label for="password">Password</label>' +
     '<input id="password" name="password" type="password" autocomplete="current-password" autofocus required>' +
@@ -144,37 +201,74 @@ function filterHeaders(headers) {
 }
 
 /**
- * Create the password proxy.
+ * Create the guard proxy. The password is optional: without one the
+ * proxy only blocks sensitive files (when enabled) and counts
+ * requests; with one it also gates access behind the login page.
  *
  * @param {object} options
  * @param {number} options.targetPort
  * @param {string} [options.targetHost='127.0.0.1']
- * @param {string} options.password
- * @returns {Promise<{port:number, url:string, close:Function, getRequestCount:Function}>}
+ * @param {string} [options.password] omit for no password gate
+ * @param {boolean} [options.blockSensitiveFiles=true]
+ * @param {number} [options.lockoutThreshold] wrong guesses before lockout
+ * @param {number[]} [options.lockoutDurationsMs] escalating lockout ladder
+ * @returns {Promise<{port:number, url:string, close:Function,
+ *   getRequestCount:Function, setBlockSensitiveFiles:Function,
+ *   isBlockingSensitiveFiles:Function, getLockoutState:Function}>}
  */
 async function createPasswordProxy(options = {}) {
   const { targetPort, targetHost = '127.0.0.1', password } = options;
   if (!targetPort || !Number.isInteger(Number(targetPort))) {
     throw new Error('createPasswordProxy requires a targetPort');
   }
-  if (!password) {
-    throw new Error('createPasswordProxy requires a password');
+  const passwordEnabled = Boolean(password);
+  let blockSensitiveFiles = options.blockSensitiveFiles !== false;
+  const lockoutThreshold = options.lockoutThreshold || LOCKOUT_THRESHOLD;
+  const lockoutDurations =
+    Array.isArray(options.lockoutDurationsMs) && options.lockoutDurationsMs.length
+      ? options.lockoutDurationsMs
+      : LOCKOUT_DURATIONS_MS;
+
+  // Brute-force lockout, scoped to this tunnel instance. Per-IP
+  // tracking is deliberately not used: behind a Cloudflare tunnel the
+  // source address is cloudflared itself, and forwarded headers can be
+  // spoofed by anyone who can reach the tunnel — a per-tunnel lockout
+  // is simple and cannot be bypassed by rotating headers.
+  let failedAttempts = 0;
+  let lockLevel = 0;
+  let lockedUntil = 0;
+  function lockWaitMs() {
+    return Math.max(0, lockedUntil - Date.now());
+  }
+  function registerFailure() {
+    failedAttempts++;
+    if (failedAttempts >= lockoutThreshold) {
+      const duration = lockoutDurations[Math.min(lockLevel, lockoutDurations.length - 1)];
+      lockLevel++;
+      failedAttempts = 0;
+      lockedUntil = Date.now() + duration;
+    }
+  }
+  function registerSuccess() {
+    failedAttempts = 0;
+    lockLevel = 0;
+    lockedUntil = 0;
   }
 
   // Per-instance secret: the cookie is an HMAC of a fixed label, so it
   // proves knowledge of the password (via login) without containing it,
   // and dies with the proxy instance.
   const secret = crypto.randomBytes(32);
-  const authToken = crypto
-    .createHmac('sha256', secret)
-    .update('portway-auth:' + password)
-    .digest('hex');
+  const authToken = passwordEnabled
+    ? crypto.createHmac('sha256', secret).update('portway-auth:' + password).digest('hex')
+    : null;
 
   let requestCount = 0;
   const sockets = new Set();
 
-  /** @returns {'cookie'|'basic'|null} */
+  /** @returns {'cookie'|'basic'|'open'|null} */
   function authMethod(req) {
+    if (!passwordEnabled) return 'open';
     const cookies = parseCookies(req.headers.cookie);
     if (cookies[COOKIE_NAME] && safeEqual(cookies[COOKIE_NAME], authToken)) {
       return 'cookie';
@@ -187,6 +281,7 @@ async function createPasswordProxy(options = {}) {
         if (idx !== -1 && safeEqual(decoded.slice(idx + 1), password)) {
           return 'basic';
         }
+        if (lockWaitMs() === 0) registerFailure();
       } catch {
         /* malformed Basic header -> unauthenticated */
       }
@@ -195,9 +290,23 @@ async function createPasswordProxy(options = {}) {
   }
 
   function sendLogin(res, next, status, error) {
-    const body = loginPage(next, error);
-    res.writeHead(status, {
+    const waitMs = lockWaitMs();
+    const waitSeconds = waitMs > 0 ? Math.ceil(waitMs / 1000) : 0;
+    const body = loginPage(next, error, waitSeconds);
+    const headers = {
       'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Cache-Control': 'no-store'
+    };
+    if (waitSeconds) headers['Retry-After'] = String(waitSeconds);
+    res.writeHead(status, headers);
+    res.end(body);
+  }
+
+  function sendNotFound(res) {
+    const body = 'Not Found';
+    res.writeHead(404, {
+      'Content-Type': 'text/plain; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
       'Cache-Control': 'no-store'
     });
@@ -219,10 +328,18 @@ async function createPasswordProxy(options = {}) {
       const params = new URLSearchParams(body);
       const supplied = params.get('password') || '';
       const next = sanitizeNext(params.get('next'));
-      if (!safeEqual(supplied, password)) {
-        sendLogin(res, next, 401, 'Incorrect password. Please try again.');
+      if (lockWaitMs() > 0) {
+        // Locked: even the correct password waits out the timer.
+        sendLogin(res, next, 429, null);
         return;
       }
+      if (!safeEqual(supplied, password)) {
+        registerFailure();
+        if (lockWaitMs() > 0) sendLogin(res, next, 429, null);
+        else sendLogin(res, next, 401, 'Incorrect password. Please try again.');
+        return;
+      }
+      registerSuccess();
       res.writeHead(302, {
         'Set-Cookie':
           COOKIE_NAME + '=' + authToken + '; HttpOnly; SameSite=Lax; Path=/',
@@ -290,16 +407,41 @@ async function createPasswordProxy(options = {}) {
       /* keep raw url */
     }
 
-    if (pathname === LOGIN_PATH) {
+    if (passwordEnabled && pathname === LOGIN_PATH) {
       if (req.method === 'POST') {
         handleLogin(req, res);
       } else {
-        sendLogin(res, '/', 200, null);
+        sendLogin(res, '/', lockWaitMs() > 0 ? 429 : 200, null);
       }
       return;
     }
 
+    // Sensitive files are blocked before auth is even considered, so
+    // probing for them reveals nothing (plain 404, authed or not).
+    if (blockSensitiveFiles && isSensitivePath(pathname)) {
+      sendNotFound(res);
+      return;
+    }
+
     const method = authMethod(req);
+    if (passwordEnabled && lockWaitMs() > 0 && method !== 'cookie') {
+      const waitSeconds = Math.ceil(lockWaitMs() / 1000);
+      const acceptLocked = String(req.headers.accept || '');
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          !acceptLocked.includes('application/json')) {
+        sendLogin(res, req.url, 429, null);
+        return;
+      }
+      res.writeHead(429, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Retry-After': String(waitSeconds),
+        'Cache-Control': 'no-store'
+      });
+      res.end(JSON.stringify({
+        error: 'Too many wrong attempts. Try again in ' + waitSeconds + ' seconds.'
+      }));
+      return;
+    }
     if (method) {
       proxyRequest(req, res, method);
       return;
@@ -327,7 +469,27 @@ async function createPasswordProxy(options = {}) {
   });
 
   server.on('upgrade', (req, socket, head) => {
+    let upgradePath = req.url || '/';
+    try { upgradePath = new URL(req.url, 'http://127.0.0.1').pathname; } catch { /* raw */ }
+    if (blockSensitiveFiles && isSensitivePath(upgradePath)) {
+      socket.write(
+        'HTTP/1.1 404 Not Found\r\n' +
+          'Content-Length: 9\r\n' +
+          'Connection: close\r\n\r\nNot Found'
+      );
+      socket.destroy();
+      return;
+    }
     const method = authMethod(req);
+    if (passwordEnabled && lockWaitMs() > 0 && method !== 'cookie') {
+      socket.write(
+        'HTTP/1.1 429 Too Many Requests\r\n' +
+          'Retry-After: ' + Math.ceil(lockWaitMs() / 1000) + '\r\n' +
+          'Connection: close\r\n\r\n'
+      );
+      socket.destroy();
+      return;
+    }
     if (!method) {
       socket.write(
         'HTTP/1.1 401 Unauthorized\r\n' +
@@ -383,6 +545,14 @@ async function createPasswordProxy(options = {}) {
     port,
     url: 'http://127.0.0.1:' + port,
     getRequestCount: () => requestCount,
+    setBlockSensitiveFiles: (enabled) => { blockSensitiveFiles = Boolean(enabled); },
+    isBlockingSensitiveFiles: () => blockSensitiveFiles,
+    getLockoutState: () => ({
+      failedAttempts,
+      lockLevel,
+      locked: lockWaitMs() > 0,
+      waitMs: lockWaitMs()
+    }),
     close: () =>
       new Promise((resolve) => {
         for (const socket of sockets) socket.destroy();
@@ -393,5 +563,9 @@ async function createPasswordProxy(options = {}) {
 
 module.exports = {
   generatePassword,
-  createPasswordProxy
+  createPasswordProxy,
+  createGuardProxy: createPasswordProxy,
+  isSensitivePath,
+  LOCKOUT_THRESHOLD,
+  LOCKOUT_DURATIONS_MS
 };
