@@ -28,6 +28,7 @@ in-app update checks.
 
 | File | What it is |
 | --- | --- |
+| `Portway-Setup-<version>.exe` | Installer (recommended) — installs Portway with shortcuts and an uninstaller |
 | `Portway.exe` | Single-file portable build — just download and run, no installation |
 | `Portway-<version>-portable.zip` | Portable ZIP — extract anywhere and run `Portway.exe` inside |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying your download |
@@ -203,7 +204,11 @@ npm run build    # build the Windows executable into dist/
 
 `npm run build` uses [electron-builder](https://www.electron.build/) to
 produce the portable `Portway.exe` (and the unpacked app under
-`dist/win-unpacked/`) in `dist/`.
+`dist/win-unpacked/`) in `dist/`. The installer
+(`Portway-Setup-<version>.exe`) is a custom WinForms app in
+[`installer/`](installer/) with the unpacked app embedded as a payload;
+`installer/build.ps1` compiles it with the inbox .NET Framework C#
+compiler, so it needs no SDK.
 
 ### Releasing
 
@@ -216,7 +221,8 @@ Windows runner. To cut a release:
 2. Tag the commit `v<version>` (matching `package.json`) and push the tag —
    or run the **Release** workflow manually from the Actions tab.
 3. The workflow verifies the tag matches `package.json`, builds
-   `Portway.exe`, packages `Portway-<version>-portable.zip`, generates
+   `Portway.exe`, builds `Portway-Setup-<version>.exe`, packages
+   `Portway-<version>-portable.zip`, generates
    `SHA256SUMS.txt`, and publishes (or updates) the GitHub Release with
    those assets.
 

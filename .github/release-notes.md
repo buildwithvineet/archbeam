@@ -36,6 +36,8 @@ port; live logs; and a persistent project list.
 
 ### Downloads
 
+- **Portway-Setup-1.1.0.exe** — installer (recommended). Installs Portway
+  with shortcuts and an uninstaller.
 - **Portway.exe** — single-file portable build. Download and run, no
   installation needed.
 - **Portway-1.1.0-portable.zip** — portable ZIP. Extract anywhere and run

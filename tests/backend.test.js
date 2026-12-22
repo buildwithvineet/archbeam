@@ -36,7 +36,7 @@ const {
   parseTunnelList,
   namedTunnelRunArgs
 } = require('../src/namedTunnel');
-const { compareSemver, downloadUpdate } = require('../src/updater');
+const { compareSemver, pickUpdateAsset, downloadUpdate } = require('../src/updater');
 
 /* ---------------- portScanner: classifyProcess ---------------- */
 
@@ -309,6 +309,17 @@ test('compareSemver', () => {
   assert.equal(compareSemver('2.0.0', '10.0.0'), -1);
   assert.equal(compareSemver('1.1.0', '1.1.0-beta.1'), 1);
   assert.equal(compareSemver('1.1.0-beta.2', '1.1.0-beta.10'), -1);
+});
+
+test('pickUpdateAsset prefers the installer, falls back to portable', () => {
+  const setup = { name: 'Portway-Setup-1.1.0.exe' };
+  const portable = { name: 'Portway.exe' };
+  const zip = { name: 'Portway-1.1.0-portable.zip' };
+  assert.equal(pickUpdateAsset([portable, zip, setup]), setup);
+  assert.equal(pickUpdateAsset([zip, portable]), portable);
+  assert.equal(pickUpdateAsset([zip]), null);
+  assert.equal(pickUpdateAsset([]), null);
+  assert.equal(pickUpdateAsset(null), null);
 });
 
 test('downloadUpdate follows redirects and renames into place', async () => {

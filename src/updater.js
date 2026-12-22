@@ -5,7 +5,8 @@
  *
  * checkForUpdate() looks at the latest release of the Portway repo
  * and reports whether it is newer than the running version, along
- * with the Portway.exe asset to download. downloadUpdate() fetches
+ * with the installer asset to download (Portway-Setup-<version>.exe
+ * preferred, portable Portway.exe as fallback). downloadUpdate() fetches
  * that asset (following redirects, with progress) via a .download
  * temp file renamed into place, so a half-finished download never
  * looks like a complete installer.
@@ -100,6 +101,21 @@ function httpsGetJson(url) {
 }
 
 /**
+ * Pick the asset an update should download: the installer
+ * (Portway-Setup-<version>.exe) when the release has one, else the
+ * portable Portway.exe, else any .exe.
+ */
+function pickUpdateAsset(assets) {
+  const list = Array.isArray(assets) ? assets : [];
+  return (
+    list.find((a) => a && /^Portway-Setup-.*\.exe$/i.test(a.name || '')) ||
+    list.find((a) => a && a.name === 'Portway.exe') ||
+    list.find((a) => a && /\.exe$/i.test(a.name || '')) ||
+    null
+  );
+}
+
+/**
  * @param {string} currentVersion e.g. "1.0.0"
  * @param {string} [repo] "owner/name"
  * @returns {Promise<{currentVersion:string, latestVersion:string,
@@ -117,10 +133,7 @@ async function checkForUpdate(currentVersion, repo) {
   }
 
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const chosen =
-    assets.find((a) => a && a.name === 'Portway.exe') ||
-    assets.find((a) => a && /\.exe$/i.test(a.name || '')) ||
-    null;
+  const chosen = pickUpdateAsset(assets);
 
   return {
     currentVersion,
@@ -229,6 +242,7 @@ function downloadToFile(url, destPath, onProgress, redirectsLeft) {
 
 module.exports = {
   compareSemver,
+  pickUpdateAsset,
   checkForUpdate,
   downloadUpdate
 };
