@@ -22,10 +22,9 @@ it on your own domain.
 
 Grab the latest build from the
 [**Releases**](https://github.com/buildwithvineet/portway/releases) page.
-The current release is **v1.0.0**; **v1.1.0** (new dark UI, one-click
-cloudflared install, password-protected links, own-domain tunnels, QR
-sharing, and more) is on its way, and the app will offer the update when it
-lands.
+The current release is **v1.1.0** — new dark UI, one-click cloudflared
+install, password-protected links, own-domain tunnels, QR sharing, and
+in-app update checks.
 
 | File | What it is |
 | --- | --- |
