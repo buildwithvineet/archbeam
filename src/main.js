@@ -1259,14 +1259,26 @@ ipcMain.handle('update:install', async () => {
     const helperPath = path.join(stageRoot, 'deltaApply.js');
     const checksumPath = path.join(stageRoot, 'checksum.js');
     const deltaModulePath = path.join(stageRoot, 'deltaUpdate.js');
-    await fs.promises.copyFile(path.join(__dirname, 'deltaApply.js'), helperPath);
-    await fs.promises.copyFile(path.join(__dirname, 'checksum.js'), checksumPath);
-    await fs.promises.copyFile(path.join(__dirname, 'deltaUpdate.js'), deltaModulePath);
+    // Read+write instead of copyFile: __dirname is inside app.asar in
+    // packaged builds, where copyFile is not reliable.
+    for (const [src, dest] of [
+      ['deltaApply.js', helperPath],
+      ['checksum.js', checksumPath],
+      ['deltaUpdate.js', deltaModulePath]
+    ]) {
+      const code = await fs.promises.readFile(path.join(__dirname, src));
+      await fs.promises.writeFile(dest, code);
+    }
+    const logPath = path.join(userDataDir(), 'update.log');
+    const startedPath = path.join(stageRoot, 'helper-started.txt');
+    await fs.promises.rm(startedPath, { force: true }).catch(() => {});
     const config = {
       installDir: pending.installDir,
       stageDir: pending.stageDir,
       backupDir: path.join(stageRoot, 'backup-' + pending.version),
       resultPath: updateResultPath(),
+      logPath,
+      startedPath,
       relaunchExe: process.execPath,
       waitPid: process.pid,
       version: pending.version,
@@ -1275,13 +1287,45 @@ ipcMain.handle('update:install', async () => {
     };
     const configPath = path.join(stageRoot, 'apply-config.json');
     await fs.promises.writeFile(configPath, JSON.stringify(config, null, 2), 'utf8');
+    const logUpdate = (message) => {
+      try {
+        fs.appendFileSync(logPath,
+          new Date().toISOString() + ' [app] ' + message + '\n', 'utf8');
+      } catch { /* ignore */ }
+    };
+    logUpdate('restart-to-update delta v' + pending.version +
+      ' installDir=' + pending.installDir + ' exe=' + process.execPath);
     const child = spawn(process.execPath, [helperPath, configPath], {
       detached: true,
       stdio: 'ignore',
+      windowsHide: true,
       cwd: stageRoot,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     });
+    let spawnError = null;
+    child.on('error', (err) => {
+      spawnError = err;
+      logUpdate('helper spawn error: ' + err.message);
+    });
     child.unref();
+    // Handshake: only quit once the helper proves it is running.
+    // If it never starts, stay open and tell the user instead of
+    // closing with no update and no explanation.
+    const deadline = Date.now() + 8000;
+    let helperStarted = false;
+    while (Date.now() < deadline) {
+      if (spawnError) break;
+      if (fs.existsSync(startedPath)) { helperStarted = true; break; }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    logUpdate('helper handshake started=' + helperStarted +
+      (spawnError ? ' spawnError=' + spawnError.message : ''));
+    if (!helperStarted) {
+      throw new Error(
+        'The update helper could not start, so Archbeam was not closed. ' +
+        'Please download the latest installer from the website and run it once. ' +
+        '(Details were written to update.log in the Archbeam data folder.)');
+    }
     await quitForUpdate();
     return { started: true, kind: 'delta' };
   }

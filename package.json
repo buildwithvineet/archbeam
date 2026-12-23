@@ -1,6 +1,6 @@
 {
   "name": "archbeam",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Archbeam \u2014 run local projects and share them instantly: quick tunnels, password-protected links, or your own domain.",
   "main": "src/main.js",
   "scripts": {

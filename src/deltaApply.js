@@ -115,33 +115,95 @@ function waitForPidExit(pid, timeoutMs) {
   });
 }
 
+function makeLogger(logPath) {
+  return (message) => {
+    if (!logPath) return;
+    try {
+      fs.mkdirSync(path.dirname(logPath), { recursive: true });
+      fs.appendFileSync(logPath,
+        new Date().toISOString() + ' [helper] ' + message + '\n', 'utf8');
+    } catch { /* logging must never break the update */ }
+  };
+}
+
+async function relaunchWithRetry(config, log) {
+  if (!config.relaunchExe) return false;
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      const child = spawn(config.relaunchExe, [], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+        cwd: config.installDir,
+        env
+      });
+      let spawnError = null;
+      child.on('error', (err) => { spawnError = err; });
+      child.unref();
+      // A relaunched app that immediately exits usually lost the
+      // single-instance race with the still-shutting-down old app;
+      // wait briefly and retry instead of leaving nothing running.
+      await new Promise((r) => setTimeout(r, 1500));
+      if (spawnError) throw spawnError;
+      let alive = false;
+      try { process.kill(child.pid, 0); alive = true; } catch { alive = false; }
+      log('relaunch attempt ' + attempt + ' pid=' + child.pid + ' alive=' + alive);
+      if (alive) return true;
+    } catch (err) {
+      log('relaunch attempt ' + attempt + ' failed: ' + String((err && err.message) || err));
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return false;
+}
+
 async function runFromConfigFile(configPath) {
-  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  let config = {};
+  try {
+    config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch (err) {
+    // Without a config we cannot relaunch or report; still leave a
+    // trace next to the config so the failure is diagnosable.
+    makeLogger(path.join(path.dirname(configPath), '..', 'update.log'))(
+      'could not read apply config: ' + String((err && err.message) || err));
+    return { ok: false, error: 'bad config', version: null, at: Date.now() };
+  }
+  const log = makeLogger(config.logPath);
+  log('helper started, updating to ' + (config.version || '?') +
+    ' installDir=' + config.installDir + ' waitPid=' + config.waitPid);
+  // Handshake: the app waits for this marker before quitting, so a
+  // helper that never starts leaves the app open with an error
+  // instead of a closed app and no update.
+  if (config.startedPath) {
+    try {
+      fs.mkdirSync(path.dirname(config.startedPath), { recursive: true });
+      fs.writeFileSync(config.startedPath, String(process.pid), 'utf8');
+    } catch (err) {
+      log('could not write started marker: ' + String((err && err.message) || err));
+    }
+  }
   let result = { ok: false, error: 'unknown', version: config.version || null, at: Date.now() };
   try {
-    if (config.waitPid) await waitForPidExit(config.waitPid, 30000);
+    if (config.waitPid) {
+      const exited = await waitForPidExit(config.waitPid, 30000);
+      log('waited for app exit: exited=' + exited);
+    }
     // Small settle delay so Windows releases file handles.
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 600));
     const applied = await applyDelta(config);
     result = { ...applied, version: config.version || null, at: Date.now() };
+    log('apply finished ok=' + result.ok + (result.error ? ' error=' + result.error : ''));
   } catch (err) {
     result = { ok: false, error: String((err && err.message) || err), version: config.version || null, at: Date.now() };
+    log('apply threw: ' + result.error);
   }
   try {
     fs.mkdirSync(path.dirname(config.resultPath), { recursive: true });
     fs.writeFileSync(config.resultPath, JSON.stringify(result, null, 2), 'utf8');
   } catch { /* relaunch matters more */ }
-  try {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(config.relaunchExe, [], {
-      detached: true,
-      stdio: 'ignore',
-      cwd: config.installDir,
-      env
-    });
-    child.unref();
-  } catch { /* user can start Archbeam manually */ }
+  await relaunchWithRetry(config, log);
   return result;
 }
 

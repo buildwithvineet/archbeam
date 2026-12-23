@@ -113,8 +113,27 @@ namespace ArchbeamSetup
                     }
                     return 0;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    // Never fail silently: log it, and if this was a
+                    // silent update, relaunch the previous version so
+                    // the user is not left with a closed app.
+                    try
+                    {
+                        string logDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                            "Archbeam");
+                        Directory.CreateDirectory(logDir);
+                        File.AppendAllText(Path.Combine(logDir, "update.log"),
+                            DateTime.Now.ToString("o") + " [installer] silent install failed: "
+                            + ex.Message + Environment.NewLine);
+                    }
+                    catch { /* logging must not mask the failure */ }
+                    if (!opt.Uninstall && opt.LaunchAfterInstall)
+                    {
+                        try { Installer.LaunchArchbeam(opt.InstallDir); }
+                        catch { /* old exe may be mid-swap; user can start manually */ }
+                    }
                     return 1;
                 }
                 finally
