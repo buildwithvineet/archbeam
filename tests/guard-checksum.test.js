@@ -3,7 +3,7 @@
 /**
  * v1.1.1 tests: guard proxy (sensitive-file blocking + password
  * lockout), SHA-256 checksum helpers, and verified downloads
- * (cloudflared + Portway update). Pure Node, local servers only.
+ * (cloudflared + Archbeam update). Pure Node, local servers only.
  */
 
 const test = require('node:test');
@@ -173,7 +173,7 @@ test('password lockout: 5 wrong guesses lock, escalates, success resets', async 
   });
   const login = (pw) => request(proxy.port, {
     method: 'POST',
-    path: '/__portway_login',
+    path: '/__archbeam_login',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'password=' + encodeURIComponent(pw)
   });
@@ -254,31 +254,31 @@ test('parseSha256Sums handles sha256sum and release-notes formats', () => {
   const h2 = '2'.repeat(64);
   const h3 = '3'.repeat(64);
   const sums = parseSha256Sums([
-    h1 + '  Portway-Setup-1.1.1.exe',
-    h2 + ' *Portway.exe',
+    h1 + '  Archbeam-Setup-1.1.1.exe',
+    h2 + ' *Archbeam.exe',
     'cloudflared-windows-amd64.exe: ' + h3,
     'garbage line',
     ''
   ].join('\n'));
-  assert.equal(findChecksum(sums, 'Portway-Setup-1.1.1.exe'), h1);
-  assert.equal(findChecksum(sums, 'Portway.exe'), h2);
+  assert.equal(findChecksum(sums, 'Archbeam-Setup-1.1.1.exe'), h1);
+  assert.equal(findChecksum(sums, 'Archbeam.exe'), h2);
   assert.equal(findChecksum(sums, 'cloudflared-windows-amd64.exe'), h3);
   assert.equal(findChecksum(sums, 'missing.exe'), null);
 });
 
 test('verifyFileAgainstSums match and mismatch', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
-    const file = path.join(dir, 'Portway.exe');
-    fs.writeFileSync(file, 'hello portway');
-    const good = sha256Hex('hello portway');
-    const sumsText = good + '  Portway.exe\n';
-    const ok = await verifyFileAgainstSums(file, 'Portway.exe', sumsText);
+    const file = path.join(dir, 'Archbeam.exe');
+    fs.writeFileSync(file, 'hello archbeam');
+    const good = sha256Hex('hello archbeam');
+    const sumsText = good + '  Archbeam.exe\n';
+    const ok = await verifyFileAgainstSums(file, 'Archbeam.exe', sumsText);
     assert.equal(ok.ok, true);
     assert.equal(ok.actual, good);
 
     const bad = await verifyFileAgainstSums(
-      file, 'Portway.exe', '0'.repeat(64) + '  Portway.exe\n');
+      file, 'Archbeam.exe', '0'.repeat(64) + '  Archbeam.exe\n');
     assert.equal(bad.ok, false);
     assert.equal(bad.found, true);
 
@@ -317,7 +317,7 @@ test('installOrUpdate refuses a checksum mismatch and deletes the file', async (
     res.end(payload);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
     const managed = managedBinPath(dir);
     fs.mkdirSync(path.dirname(managed), { recursive: true });
@@ -352,12 +352,12 @@ test('installOrUpdate refuses a checksum mismatch and deletes the file', async (
 /* ---------------- updater verified download ---------------- */
 
 test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async () => {
-  const payload = Buffer.from('portway-setup-bytes');
+  const payload = Buffer.from('archbeam-setup-bytes');
   const good = crypto.createHash('sha256').update(payload).digest('hex');
   let sumsHash = good;
   const server = http.createServer((req, res) => {
     if (req.url === '/SHA256SUMS.txt') {
-      const body = sumsHash + '  Portway-Setup-1.1.1.exe\n';
+      const body = sumsHash + '  Archbeam-Setup-1.1.1.exe\n';
       res.writeHead(200, { 'Content-Length': Buffer.byteLength(body) });
       res.end(body);
       return;
@@ -367,11 +367,11 @@ test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async ()
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
-    const dest = path.join(dir, 'Portway-Setup-1.1.1.exe');
+    const dest = path.join(dir, 'Archbeam-Setup-1.1.1.exe');
     const result = await downloadUpdate(base + '/setup.exe', dest, null, {
-      assetName: 'Portway-Setup-1.1.1.exe',
+      assetName: 'Archbeam-Setup-1.1.1.exe',
       checksumsUrl: base + '/SHA256SUMS.txt'
     });
     assert.equal(result.verified, true);
@@ -380,7 +380,7 @@ test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async ()
 
     // verifyDownloadedUpdate agrees.
     const check = await verifyDownloadedUpdate(dest, {
-      assetName: 'Portway-Setup-1.1.1.exe',
+      assetName: 'Archbeam-Setup-1.1.1.exe',
       checksumsUrl: base + '/SHA256SUMS.txt'
     });
     assert.equal(check.ok, true);
@@ -390,7 +390,7 @@ test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async ()
     const dest2 = path.join(dir, 'again.exe');
     await assert.rejects(
       downloadUpdate(base + '/setup.exe', dest2, null, {
-        assetName: 'Portway-Setup-1.1.1.exe',
+        assetName: 'Archbeam-Setup-1.1.1.exe',
         checksumsUrl: base + '/SHA256SUMS.txt'
       }),
       /SHA-256 verification/
@@ -399,7 +399,7 @@ test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async ()
     assert.equal(fs.existsSync(dest2 + '.download'), false);
 
     const badCheck = await verifyDownloadedUpdate(dest, {
-      assetName: 'Portway-Setup-1.1.1.exe',
+      assetName: 'Archbeam-Setup-1.1.1.exe',
       checksumsUrl: base + '/SHA256SUMS.txt'
     });
     assert.equal(badCheck.ok, false);
@@ -443,7 +443,7 @@ test('locked login page: live countdown data, disabled form, server still reject
   });
   const login = (pw) => request(proxy.port, {
     method: 'POST',
-    path: '/__portway_login',
+    path: '/__archbeam_login',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'password=' + encodeURIComponent(pw)
   });

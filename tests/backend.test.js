@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Backend tests for Portway v1.1.0 modules. Pure Node (node:test),
+ * Backend tests for Archbeam v1.1.0 modules. Pure Node (node:test),
  * no network, no Windows APIs — must pass on Linux:
  *   node --test tests/backend.test.js
  */
@@ -115,8 +115,8 @@ test('classify: svchost is system', () => {
   assert.equal(result.category, 'system');
 });
 
-test('classify: cloudflared/portway/electron are system', () => {
-  for (const name of ['cloudflared.exe', 'Portway.exe', 'electron.exe']) {
+test('classify: cloudflared/archbeam/electron are system', () => {
+  for (const name of ['cloudflared.exe', 'Archbeam.exe', 'electron.exe']) {
     assert.equal(classifyProcess({ name, port: 3000 }).category, 'system', name);
   }
 });
@@ -243,7 +243,7 @@ test('compareVersions compares dotted numbers', () => {
 });
 
 test('managedBinPath and resolve prefer the managed copy', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
     const managed = managedBinPath(dir);
     assert.equal(managed, path.join(dir, 'bin', 'cloudflared.exe'));
@@ -277,7 +277,7 @@ test('installOrUpdate downloads, swaps and backs up (verify off)', async () => {
     res.end(payload);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
     const managed = managedBinPath(dir);
     fs.mkdirSync(path.dirname(managed), { recursive: true });
@@ -312,9 +312,9 @@ test('compareSemver', () => {
 });
 
 test('pickUpdateAsset prefers the installer, falls back to portable', () => {
-  const setup = { name: 'Portway-Setup-1.1.0.exe' };
-  const portable = { name: 'Portway.exe' };
-  const zip = { name: 'Portway-1.1.0-portable.zip' };
+  const setup = { name: 'Archbeam-Setup-1.1.0.exe' };
+  const portable = { name: 'Archbeam.exe' };
+  const zip = { name: 'Archbeam-1.1.0-portable.zip' };
   assert.equal(pickUpdateAsset([portable, zip, setup]), setup);
   assert.equal(pickUpdateAsset([zip, portable]), portable);
   assert.equal(pickUpdateAsset([zip]), null);
@@ -334,9 +334,9 @@ test('downloadUpdate follows redirects and renames into place', async () => {
     res.end(payload);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
-    const dest = path.join(dir, 'Portway.exe');
+    const dest = path.join(dir, 'Archbeam.exe');
     const progress = [];
     const result = await downloadUpdate(
       'http://127.0.0.1:' + server.address().port + '/start',
@@ -414,13 +414,13 @@ test('password proxy end-to-end', async () => {
     });
     assert.equal(login.status, 200);
     assert.match(login.body, /password/i);
-    assert.match(login.body, /__portway_login/);
+    assert.match(login.body, /__archbeam_login/);
     assert.doesNotMatch(login.body, /TARGET:/);
 
     // Wrong password -> 401 with error, no cookie.
     const wrong = await request(proxy.port, {
       method: 'POST',
-      path: '/__portway_login',
+      path: '/__archbeam_login',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'password=nope&next=%2F'
     });
@@ -431,14 +431,14 @@ test('password proxy end-to-end', async () => {
     // Correct password -> cookie + redirect to next.
     const ok = await request(proxy.port, {
       method: 'POST',
-      path: '/__portway_login',
+      path: '/__archbeam_login',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'password=' + encodeURIComponent(password) + '&next=%2Fhello'
     });
     assert.equal(ok.status, 302);
     assert.equal(ok.headers.location, '/hello');
     const setCookie = ok.headers['set-cookie'][0];
-    assert.match(setCookie, /^portway_auth=[0-9a-f]+;/);
+    assert.match(setCookie, /^archbeam_auth=[0-9a-f]+;/);
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /SameSite=Lax/);
     assert.match(setCookie, /Path=\//);
@@ -543,7 +543,7 @@ test('validateHostname', () => {
 });
 
 test('certPath and loginStatus', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-test-'));
   try {
     assert.equal(certPath(dir), path.join(dir, '.cloudflared', 'cert.pem'));
     assert.deepEqual(loginStatus(dir), {

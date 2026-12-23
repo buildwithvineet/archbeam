@@ -6,7 +6,7 @@ function on(channel, callback) {
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
-contextBridge.exposeInMainWorld('portway', {
+contextBridge.exposeInMainWorld('archbeam', {
   // Projects
   listProjects: () => ipcRenderer.invoke('projects:list'),
   pickFolder: () => ipcRenderer.invoke('projects:pick-folder'),

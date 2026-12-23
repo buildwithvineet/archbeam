@@ -27,7 +27,7 @@ function manifestOf(entries) {
 test('delta path allowlists', () => {
   assert.equal(isDeltaPath('resources/app.asar'), true);
   assert.equal(isDeltaPath('resources/app.asar.unpacked/node_modules/x.node'), true);
-  assert.equal(isDeltaPath('Portway.exe'), false);
+  assert.equal(isDeltaPath('Archbeam.exe'), false);
   assert.equal(isDeltaPath('resources/app.asar.evil'), false);
   assert.equal(isDeltaPath('../resources/app.asar'), false);
   assert.equal(isDeletablePath('locales/fr.pak'), true);
@@ -38,12 +38,12 @@ test('delta path allowlists', () => {
 
 test('planDelta: code-only change is eligible', () => {
   const manifest = manifestOf([
-    ['Portway.exe', 'exe-v1'],
+    ['Archbeam.exe', 'exe-v1'],
     ['resources/app.asar', 'asar-v2'],
     ['locales/en-US.pak', 'en']
   ]);
   const installed = new Map([
-    ['Portway.exe', sha('exe-v1')],
+    ['Archbeam.exe', sha('exe-v1')],
     ['resources/app.asar', sha('asar-v1')],
     ['locales/en-US.pak', sha('en')],
     ['locales/fr.pak', 'present']
@@ -57,12 +57,30 @@ test('planDelta: code-only change is eligible', () => {
 
 test('planDelta: runtime change falls back to full update', () => {
   const manifest = manifestOf([
-    ['Portway.exe', 'exe-v2'],
+    ['Archbeam.exe', 'exe-v2'],
     ['resources/app.asar', 'asar-v2']
   ]);
   const installed = new Map([
-    ['Portway.exe', sha('exe-v1')],
+    ['Archbeam.exe', sha('exe-v1')],
     ['resources/app.asar', sha('asar-v1')]
+  ]);
+  const plan = planDelta(manifest, installed);
+  assert.equal(plan.eligible, false);
+  assert.match(plan.reason, /runtime/);
+});
+
+test('planDelta: renamed exe (rebrand) falls back, never errors', () => {
+  // Installed payload is from the pre-rebrand app: its exe has the old
+  // name, so the new manifest's Archbeam.exe is missing on disk. That
+  // is a runtime change -> full Setup fallback, not an exception.
+  const manifest = manifestOf([
+    ['Archbeam.exe', 'exe-v2'],
+    ['resources/app.asar', 'asar-v2'],
+    ['locales/en-US.pak', 'en']
+  ]);
+  const installed = new Map([
+    ['resources/app.asar', sha('asar-v1')],
+    ['locales/en-US.pak', sha('en')]
   ]);
   const plan = planDelta(manifest, installed);
   assert.equal(plan.eligible, false);
@@ -91,7 +109,7 @@ test('parseManifest rejects traversal and duplicates', () => {
 });
 
 test('stage + apply delta end to end, with rollback on bad hash', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-delta-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-delta-'));
   const installDir = path.join(root, 'install');
   const stageDir = path.join(root, 'stage');
   const backupDir = path.join(root, 'backup');
@@ -99,16 +117,16 @@ test('stage + apply delta end to end, with rollback on bad hash', async () => {
   fs.mkdirSync(path.join(installDir, 'locales'), { recursive: true });
   fs.writeFileSync(path.join(installDir, 'resources', 'app.asar'), 'asar-v1');
   fs.writeFileSync(path.join(installDir, 'locales', 'fr.pak'), 'fr');
-  fs.writeFileSync(path.join(installDir, 'Portway.exe'), 'exe-v1');
+  fs.writeFileSync(path.join(installDir, 'Archbeam.exe'), 'exe-v1');
 
   const manifest = manifestOf([
-    ['Portway.exe', 'exe-v1'],
+    ['Archbeam.exe', 'exe-v1'],
     ['resources/app.asar', 'asar-v2'],
     ['locales/en-US.pak', 'en']
   ]);
   fs.writeFileSync(path.join(installDir, 'locales', 'en-US.pak'), 'en');
   const installed = new Map([
-    ['Portway.exe', sha('exe-v1')],
+    ['Archbeam.exe', sha('exe-v1')],
     ['resources/app.asar', sha('asar-v1')],
     ['locales/en-US.pak', sha('en')],
     ['locales/fr.pak', 'present']
@@ -132,7 +150,7 @@ test('stage + apply delta end to end, with rollback on bad hash', async () => {
   assert.equal(
     fs.readFileSync(path.join(installDir, 'resources', 'app.asar'), 'utf8'), 'asar-v2');
   assert.equal(fs.existsSync(path.join(installDir, 'locales', 'fr.pak')), false);
-  assert.equal(fs.readFileSync(path.join(installDir, 'Portway.exe'), 'utf8'), 'exe-v1');
+  assert.equal(fs.readFileSync(path.join(installDir, 'Archbeam.exe'), 'utf8'), 'exe-v1');
 
   // Rollback: staged content whose hash does not match the manifest
   // must leave the previous version in place.
@@ -150,7 +168,7 @@ test('stage + apply delta end to end, with rollback on bad hash', async () => {
 });
 
 test('stageDeltaFiles rejects unexpected zip entries', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portway-delta-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archbeam-delta-'));
   const zipPath = path.join(root, 'delta.zip');
   fs.writeFileSync(zipPath, buildZip([
     { name: 'resources/app.asar', data: Buffer.from('asar-v2') },

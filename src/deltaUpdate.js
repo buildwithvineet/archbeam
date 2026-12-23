@@ -4,8 +4,8 @@
  * Delta self-update planning and staging.
  *
  * Each release publishes:
- *   Portway-<version>-manifest.json  every payload file (path/size/sha256)
- *   Portway-<version>-delta.zip      the app-code files that change in a
+ *   Archbeam-<version>-manifest.json  every payload file (path/size/sha256)
+ *   Archbeam-<version>-delta.zip      the app-code files that change in a
  *                                    normal release (resources/app.asar and
  *                                    resources/app.asar.unpacked/**)
  *

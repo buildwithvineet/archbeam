@@ -1,19 +1,19 @@
-# Portway
+# Archbeam
 
 **Run local projects. Share them instantly.**
 
-🌐 Website: https://buildwithvineet.github.io/portway/
+🌐 Website: https://buildwithvineet.github.io/archbeam/
 
-![Portway running a project with an active Cloudflare tunnel](docs/assets/screenshot-main.png)
+![Archbeam running a project with an active Cloudflare tunnel](docs/assets/screenshot-main.png)
 
-Portway is a Windows desktop app that takes the friction out of demoing work
+Archbeam is a Windows desktop app that takes the friction out of demoing work
 in progress. Point it at a project folder and it detects your stack, start
 command, and port automatically. Hit **Run**, then **Create Cloudflare
 tunnel**, and you get a public `https://….trycloudflare.com` link you can
 send to anyone — no deployment, no port forwarding, and no Cloudflare
 account needed for a quick link.
 
-Already have something running? Portway can also tunnel any localhost port
+Already have something running? Archbeam can also tunnel any localhost port
 directly, scan your machine for running dev servers, protect a link with a
 password, share it as a QR code, or — with a free Cloudflare account — put
 it on your own domain.
@@ -21,8 +21,8 @@ it on your own domain.
 ## Download
 
 Grab the latest build from the
-[**Releases**](https://github.com/buildwithvineet/portway/releases) page.
-The current release is **v1.1.3** — a minor patch release on top of
+[**Releases**](https://github.com/buildwithvineet/archbeam/releases) page.
+The current release is **v1.2.0**, on top of
 v1.1.2's small delta updates that install silently and restart the
 app, a single-window guarantee, and a leaner download, and v1.1.1's
 local-only panel state, sensitive-file
@@ -33,43 +33,43 @@ sharing, and in-app update checks.
 
 | File | What it is |
 | --- | --- |
-| `Portway-Setup-<version>.exe` | Installer (recommended) — installs Portway with shortcuts and an uninstaller |
-| `Portway.exe` | Single-file portable build — just download and run, no installation |
-| `Portway-<version>-portable.zip` | Portable ZIP — extract anywhere and run `Portway.exe` inside |
+| `Archbeam-Setup-<version>.exe` | Installer (recommended) — installs Archbeam with shortcuts and an uninstaller |
+| `Archbeam.exe` | Single-file portable build — just download and run, no installation |
+| `Archbeam-<version>-portable.zip` | Portable ZIP — extract anywhere and run `Archbeam.exe` inside |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying your download |
 
-> **Note:** Portway is not code-signed yet, so Windows SmartScreen may warn
+> **Note:** Archbeam is not code-signed yet, so Windows SmartScreen may warn
 > you the first time you run it. Choose **More info → Run anyway**. You can
 > verify the download against `SHA256SUMS.txt` on the release page.
 
 ## Requirements
 
 - **Windows 10/11 (64-bit)**
-- **cloudflared** — Portway installs it for you automatically on first run
+- **cloudflared** — Archbeam installs it for you automatically on first run
   (and can update it from inside the app), so there's nothing to set up
-  manually. If you'd rather install it yourself, Portway will use your
+  manually. If you'd rather install it yourself, Archbeam will use your
   copy:
 
   ```powershell
   winget install --id Cloudflare.cloudflared
   ```
 
-- Whatever runtime your own project needs (Node.js, Python, etc.) — Portway
+- Whatever runtime your own project needs (Node.js, Python, etc.) — Archbeam
   runs your project's normal start command.
 - A free Cloudflare account **only** if you want to share on your own
   domain (named tunnels). Quick tunnels need no account at all.
 
 ## Quick start
 
-1. Open Portway and click **Open a local project folder**.
-2. Portway inspects the folder and pre-fills the stack, port, and start
+1. Open Archbeam and click **Open a local project folder**.
+2. Archbeam inspects the folder and pre-fills the stack, port, and start
    command. Adjust anything if needed, then **Save & run**.
 3. Watch your project's output in the built-in log viewer.
-4. Click **Create Cloudflare tunnel**. Portway starts your project if it
+4. Click **Create Cloudflare tunnel**. Archbeam starts your project if it
    isn't running, launches `cloudflared`, and shows your public
    `trycloudflare.com` URL with copy/open actions.
 5. Share the link — or show the **QR code** and scan it with your phone.
-   Click **Stop** when you're done; Portway terminates the tunnel and your
+   Click **Stop** when you're done; Archbeam terminates the tunnel and your
    project processes cleanly.
 
 ### Just need a tunnel for something already running?
@@ -93,18 +93,18 @@ Want `demo.yourdomain.com` instead of a random `trycloudflare.com` URL?
 That uses a Cloudflare *named tunnel*:
 
 1. Make sure your domain is added to a (free) Cloudflare account.
-2. In Portway, log in to Cloudflare — this opens Cloudflare's own login
+2. In Archbeam, log in to Cloudflare — this opens Cloudflare's own login
    flow in your browser and authorizes `cloudflared` on your machine.
 3. Create a tunnel and give it a name.
 4. Pick the hostname you want to share on (for example
    `demo.yourdomain.com`) and the local port it should point at.
-5. Portway routes the DNS for that hostname through the tunnel. Start the
+5. Archbeam routes the DNS for that hostname through the tunnel. Start the
    tunnel and your project is live on your domain; the hostname stays the
    same every time you start it.
 
 ### Updates
 
-Portway checks GitHub Releases for new versions and offers the update
+Archbeam checks GitHub Releases for new versions and offers the update
 inside the app. Installed copies download only the changed app files
 (a few MB) when possible, then close, update silently and reopen;
 portable builds and runtime changes use the full installer. Downloaded
@@ -113,7 +113,7 @@ verified against the checksums published with the official release before
 they run; Settings → Updates also has a **Verify download** button to
 re-check a downloaded file. You can always download the latest build
 yourself from the
-[Releases](https://github.com/buildwithvineet/portway/releases) page
+[Releases](https://github.com/buildwithvineet/archbeam/releases) page
 instead.
 
 ## Features
@@ -126,7 +126,7 @@ instead.
   together, each with its own command and working directory. You can also
   add custom services manually.
 - **One-click cloudflared install** — if cloudflared isn't on your PC,
-  Portway downloads and installs it on first run, and can update it from
+  Archbeam downloads and installs it on first run, and can update it from
   inside the app. No manual setup.
 - **Quick tunnels, no account** — public `trycloudflare.com` URLs via
   cloudflared, with copy/open actions and live status. Quick tunnels for
@@ -141,7 +141,7 @@ instead.
   the public link appears only when you create one, so project and tunnel
   state are never confused. With 2+ tunnels live, **Stop all tunnels**
   closes every public link at once.
-- **Verified downloads** — cloudflared and Portway updates are SHA-256
+- **Verified downloads** — cloudflared and Archbeam updates are SHA-256
   checked against the official GitHub release checksums before running.
 - **Your own domain** — named tunnels let you share on a hostname you own
   after logging in to Cloudflare.
@@ -154,9 +154,9 @@ instead.
   `cloudflared` inside the app.
 - **Persistent projects** — your project list and configuration are saved
   locally and restored on launch.
-- **Tray + close warning** — Portway warns before closing while tunnels
+- **Tray + close warning** — Archbeam warns before closing while tunnels
   are live, and can sit in the system tray.
-- **Clean shutdown** — stopping a project or quitting Portway terminates
+- **Clean shutdown** — stopping a project or quitting Archbeam terminates
   the tunnel and child processes.
 
 ## Supported stacks (auto-detected)
@@ -179,11 +179,11 @@ instead.
 
 Anything else still works — just set the start command and port yourself in
 the project configuration. You can also pick a script file directly
-(`.py`, `.js`, `.ts`, `.ps1`) and Portway will suggest the right command.
+(`.py`, `.js`, `.ts`, `.ps1`) and Archbeam will suggest the right command.
 
 ## How it works
 
-Portway is an [Electron](https://www.electronjs.org/) app that drives the
+Archbeam is an [Electron](https://www.electronjs.org/) app that drives the
 official `cloudflared` program on your machine:
 
 - The **main process** manages your saved projects, spawns your project's
@@ -205,25 +205,25 @@ official `cloudflared` program on your machine:
   rate-limited with an escalating lockout. The password never leaves your
   machine except when a visitor types it into the login page through the
   tunnel.
-- **Verified binaries** — when Portway downloads cloudflared or an update
+- **Verified binaries** — when Archbeam downloads cloudflared or an update
   of itself, it checks the file's SHA-256 against the checksum published
   with the official GitHub release (asset digest / `SHA256SUMS.txt`) and
   refuses to run anything that doesn't match.
-- **Named tunnels** store no Cloudflare credentials in Portway. Logging in
+- **Named tunnels** store no Cloudflare credentials in Archbeam. Logging in
   authorizes `cloudflared` itself, which manages its own `cert.pem`;
-  Portway just asks cloudflared to create the tunnel and route the DNS.
+  Archbeam just asks cloudflared to create the tunnel and route the DNS.
 
 Quick tunnels are Cloudflare's free, account-less tunnels: the URL is
 random, temporary, and stops working when you stop the tunnel or close
-Portway. Only share tunnel links with people you trust — anyone with the
+Archbeam. Only share tunnel links with people you trust — anyone with the
 link can reach your local app while the tunnel is up (turn on password
 protection if that's a concern).
 
 ## Development
 
 ```bash
-git clone https://github.com/buildwithvineet/portway.git
-cd portway
+git clone https://github.com/buildwithvineet/archbeam.git
+cd archbeam
 npm install
 npm start        # run the app in development
 npm test         # run the test suite
@@ -234,10 +234,10 @@ npm run build    # build the Windows executable into dist/
 (`scripts/generate-icon.js` — multi-size `build/icon.ico` plus the in-app
 PNG, no binary assets in the repo), then uses
 [electron-builder](https://www.electron.build/) to produce the portable
-`Portway.exe` (and the unpacked app under `dist/win-unpacked/`) in
-`dist/`, with the Portway icon and product metadata embedded in the
+`Archbeam.exe` (and the unpacked app under `dist/win-unpacked/`) in
+`dist/`, with the Archbeam icon and product metadata embedded in the
 executable. The installer
-(`Portway-Setup-<version>.exe`) is a custom WinForms app in
+(`Archbeam-Setup-<version>.exe`) is a custom WinForms app in
 [`installer/`](installer/) with the unpacked app embedded as a payload;
 `installer/build.ps1` compiles it with the inbox .NET Framework C#
 compiler, so it needs no SDK.
@@ -253,8 +253,8 @@ Windows runner. To cut a release:
 2. Tag the commit `v<version>` (matching `package.json`) and push the tag —
    or run the **Release** workflow manually from the Actions tab.
 3. The workflow verifies the tag matches `package.json`, builds
-   `Portway.exe`, builds `Portway-Setup-<version>.exe`, packages
-   `Portway-<version>-portable.zip`, generates
+   `Archbeam.exe`, builds `Archbeam-Setup-<version>.exe`, packages
+   `Archbeam-<version>-portable.zip`, generates
    `SHA256SUMS.txt`, and publishes (or updates) the GitHub Release with
    those assets.
 
@@ -262,5 +262,5 @@ Windows runner. To cut a release:
 
 [MIT](LICENSE) © Vineet Singh
 
-Portway is not affiliated with Cloudflare. Cloudflare and cloudflared are
+Archbeam is not affiliated with Cloudflare. Cloudflare and cloudflared are
 trademarks of Cloudflare, Inc.

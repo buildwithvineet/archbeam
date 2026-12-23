@@ -11,7 +11,7 @@
  *   3. copies the staged files into the install folder,
  *   4. verifies each copied file's SHA-256 against the manifest,
  *   5. on any failure restores the backup (old version keeps working),
- *   6. writes update-result.json and relaunches Portway either way.
+ *   6. writes update-result.json and relaunches Archbeam either way.
  *
  * Config JSON: {installDir, stageDir, backupDir, resultPath,
  *   relaunchExe, waitPid, version,
@@ -141,7 +141,7 @@ async function runFromConfigFile(configPath) {
       env
     });
     child.unref();
-  } catch { /* user can start Portway manually */ }
+  } catch { /* user can start Archbeam manually */ }
   return result;
 }
 

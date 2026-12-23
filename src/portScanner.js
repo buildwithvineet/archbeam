@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Port scanning + process classification for Portway.
+ * Port scanning + process classification for Archbeam.
  *
  * The old scanner listed every listening process, which meant installed
  * apps (Antigravity, Slack, ...) and MCP servers showed up next to real
@@ -28,7 +28,7 @@ const SYSTEM_PROCESSES = new Set([
   'registry',
   'memory compression',
   'cloudflared.exe',
-  'portway.exe',
+  'archbeam.exe',
   'electron.exe'
 ]);
 
@@ -158,7 +158,7 @@ function classifyProcess(info = {}) {
   const cmdLower = cmd.toLowerCase();
   const label = labelFor(procName);
 
-  // 1. System / Portway's own processes are never dev servers, even if
+  // 1. System / Archbeam's own processes are never dev servers, even if
   //    they happen to sit on a project port.
   if (SYSTEM_PROCESSES.has(lowerName)) {
     return { category: 'system', label };
@@ -170,7 +170,7 @@ function classifyProcess(info = {}) {
     return { category: 'mcp', label: 'MCP server' };
   }
 
-  // 3. A port Portway already knows belongs to a project is dev.
+  // 3. A port Archbeam already knows belongs to a project is dev.
   if (port != null && Array.isArray(projectPorts) && projectPorts.includes(port)) {
     return { category: 'dev', label };
   }

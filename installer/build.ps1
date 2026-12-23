@@ -1,8 +1,8 @@
-# Builds Portway-Setup-<version>.exe: the custom installer UI with the
+# Builds Archbeam-Setup-<version>.exe: the custom installer UI with the
 # app payload zip embedded as a manifest resource.
 #
 #   powershell -File installer/build.ps1 -Version 1.1.0 `
-#       -PayloadZip payload.zip -Output Portway-Setup-1.1.0.exe
+#       -PayloadZip payload.zip -Output Archbeam-Setup-1.1.0.exe
 #
 # Uses the inbox .NET Framework compiler (csc.exe) — no SDK, no NuGet,
 # nothing to install on the runner or on user machines.
@@ -15,7 +15,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$work = Join-Path ([IO.Path]::GetTempPath()) ("portway-setup-build-" + [Guid]::NewGuid().ToString('N'))
+$work = Join-Path ([IO.Path]::GetTempPath()) ("archbeam-setup-build-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 
 try {
@@ -29,13 +29,13 @@ try {
     $assemblyVersion = ($parts[0..3] -join '.')
     $buildInfo = @"
 using System.Reflection;
-[assembly: AssemblyTitle("Portway Setup")]
-[assembly: AssemblyProduct("Portway")]
+[assembly: AssemblyTitle("Archbeam Setup")]
+[assembly: AssemblyProduct("Archbeam")]
 [assembly: AssemblyCompany("Vineet Singh")]
 [assembly: AssemblyCopyright("Copyright (c) Vineet Singh")]
 [assembly: AssemblyVersion("$assemblyVersion")]
 [assembly: AssemblyFileVersion("$assemblyVersion")]
-namespace PortwaySetup
+namespace ArchbeamSetup
 {
     internal static class BuildInfo
     {
@@ -72,7 +72,7 @@ namespace PortwaySetup
     $pngBytes = $pngStream.ToArray()
     $bmp.Dispose()
 
-    $iconPath = Join-Path $work 'portway.ico'
+    $iconPath = Join-Path $work 'archbeam.ico'
     $fs = [IO.File]::Create($iconPath)
     $bw = New-Object IO.BinaryWriter($fs)
     $bw.Write([uint16]0)          # reserved
@@ -104,13 +104,13 @@ namespace PortwaySetup
     & $csc /nologo /target:winexe /platform:anycpu /optimize+ `
         "/out:$outFull" `
         "/win32icon:$iconPath" `
-        "/resource:$payloadFull,PortwayPayload.zip" `
+        "/resource:$payloadFull,ArchbeamPayload.zip" `
         /reference:System.dll `
         /reference:System.Core.dll `
         /reference:System.Drawing.dll `
         /reference:System.Windows.Forms.dll `
         /reference:System.IO.Compression.dll `
-        (Join-Path $root 'PortwaySetup.cs') `
+        (Join-Path $root 'ArchbeamSetup.cs') `
         (Join-Path $root 'SetupForm.cs') `
         $buildInfoPath
     if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }

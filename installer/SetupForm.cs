@@ -1,4 +1,4 @@
-// Custom frameless UI for the Portway installer. Dark theme matching
+// Custom frameless UI for the Archbeam installer. Dark theme matching
 // the app: #0a0d10 background, amber accent, green live dot, arch logo.
 // Screens: Welcome -> Installing -> Done, plus Error and the
 // uninstall confirm/progress/done flow. C# 5 compatible.
@@ -12,7 +12,7 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace PortwaySetup
+namespace ArchbeamSetup
 {
     internal sealed class ArchLogo : Control
     {
@@ -161,7 +161,7 @@ namespace PortwaySetup
         public SetupForm(Options opt)
         {
             _opt = opt;
-            Text = opt.Uninstall ? "Uninstall Portway" : "Install Portway";
+            Text = opt.Uninstall ? "Uninstall Archbeam" : "Install Archbeam";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(560, 640);
@@ -186,7 +186,7 @@ namespace PortwaySetup
             ArchLogo logo = new ArchLogo { Size = new Size(22, 22), Location = new Point(18, 12) };
             Label name = new Label
             {
-                Text = "Portway",
+                Text = "Archbeam",
                 Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 ForeColor = Theme.Text,
                 AutoSize = true,
@@ -268,7 +268,7 @@ namespace PortwaySetup
                 _opt.Uninstall
                     ? "Uninstall is still running. Cancel it?"
                     : "Install is still running. Cancel and roll back?",
-                "Portway", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                "Archbeam", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r == DialogResult.Yes && _cts != null) _cts.Cancel();
         }
 
@@ -331,13 +331,13 @@ namespace PortwaySetup
             ArchLogo logo = new ArchLogo { Size = new Size(72, 72), Location = new Point(244, 34) };
             p.Controls.Add(logo);
 
-            Label title = MakeLabel(_opt.Uninstall ? "Uninstall Portway" : "Install Portway",
+            Label title = MakeLabel(_opt.Uninstall ? "Uninstall Archbeam" : "Install Archbeam",
                 24f, FontStyle.Bold, Theme.Text, 40, 126, 480);
             title.TextAlign = ContentAlignment.MiddleCenter;
             p.Controls.Add(title);
 
             Label sub = MakeLabel(_opt.Uninstall
-                    ? "Portway will be removed from this PC.\nYour projects and settings are kept unless you say otherwise."
+                    ? "Archbeam will be removed from this PC.\nYour projects and settings are kept unless you say otherwise."
                     : "Run local projects. Share them instantly.\nVersion " + BuildInfo.Version + " · installs for your user only, no admin needed.",
                 10.5f, FontStyle.Regular, Theme.Muted, 40, 172, 480);
             sub.Height = 48;
@@ -384,13 +384,13 @@ namespace PortwaySetup
                 {
                     using (FolderBrowserDialog dlg = new FolderBrowserDialog())
                     {
-                        dlg.Description = "Choose where Portway will be installed";
+                        dlg.Description = "Choose where Archbeam will be installed";
                         dlg.SelectedPath = _dirBox.Text;
                         if (dlg.ShowDialog(this) == DialogResult.OK)
                         {
                             string chosen = dlg.SelectedPath;
-                            if (!chosen.EndsWith("Portway", StringComparison.OrdinalIgnoreCase))
-                                chosen = Path.Combine(chosen, "Portway");
+                            if (!chosen.EndsWith("Archbeam", StringComparison.OrdinalIgnoreCase))
+                                chosen = Path.Combine(chosen, "Archbeam");
                             _dirBox.Text = chosen;
                         }
                     }
@@ -402,7 +402,7 @@ namespace PortwaySetup
 
                 _desktopCheck = MakeCheck("Create a desktop shortcut", true, 60, y); y += 32;
                 _startMenuCheck = MakeCheck("Create a Start Menu shortcut", true, 60, y); y += 32;
-                _launchCheck = MakeCheck("Launch Portway when setup finishes", true, 60, y); y += 32;
+                _launchCheck = MakeCheck("Launch Archbeam when setup finishes", true, 60, y); y += 32;
                 p.Controls.Add(_desktopCheck);
                 p.Controls.Add(_startMenuCheck);
                 p.Controls.Add(_launchCheck);
@@ -415,7 +415,7 @@ namespace PortwaySetup
                 p.Controls.Add(where);
                 y += 70;
                 _removeDataCheck = MakeCheck(
-                    "Also remove my Portway data (projects, settings, cloudflared)",
+                    "Also remove my Archbeam data (projects, settings, cloudflared)",
                     false, 60, y);
                 _removeDataCheck.Size = new Size(460, 26);
                 p.Controls.Add(_removeDataCheck);
@@ -434,7 +434,7 @@ namespace PortwaySetup
             p.Controls.Add(action);
 
             Label foot = MakeLabel(_opt.Uninstall
-                    ? "You can reinstall any time from the Portway website."
+                    ? "You can reinstall any time from the Archbeam website."
                     : "Free and open source (MIT). Not affiliated with Cloudflare.",
                 8.5f, FontStyle.Regular, Theme.Dim, 40, 552, 480);
             foot.TextAlign = ContentAlignment.MiddleCenter;
@@ -447,7 +447,7 @@ namespace PortwaySetup
             Panel p = NewScreen();
             ArchLogo logo = new ArchLogo { Size = new Size(56, 56), Location = new Point(252, 90) };
             p.Controls.Add(logo);
-            _progressTitle = MakeLabel("Installing Portway…", 18f, FontStyle.Bold, Theme.Text, 40, 172, 480);
+            _progressTitle = MakeLabel("Installing Archbeam…", 18f, FontStyle.Bold, Theme.Text, 40, 172, 480);
             _progressTitle.TextAlign = ContentAlignment.MiddleCenter;
             p.Controls.Add(_progressTitle);
             _bar = new ProgressBarControl { Location = new Point(60, 250), Size = new Size(440, 12) };
@@ -471,7 +471,7 @@ namespace PortwaySetup
             Panel p = NewScreen();
             ArchLogo logo = new ArchLogo { Size = new Size(72, 72), Location = new Point(244, 80) };
             p.Controls.Add(logo);
-            _doneTitle = MakeLabel("Portway is installed", 22f, FontStyle.Bold, Theme.Text, 40, 180, 480);
+            _doneTitle = MakeLabel("Archbeam is installed", 22f, FontStyle.Bold, Theme.Text, 40, 180, 480);
             _doneTitle.TextAlign = ContentAlignment.MiddleCenter;
             p.Controls.Add(_doneTitle);
             _doneText = MakeLabel("", 10.5f, FontStyle.Regular, Theme.Muted, 40, 228, 480);
@@ -480,14 +480,14 @@ namespace PortwaySetup
             p.Controls.Add(_doneText);
             _launchButton = new FlatButton
             {
-                Text = "Launch Portway",
+                Text = "Launch Archbeam",
                 Primary = true,
                 Size = new Size(440, 50),
                 Location = new Point(60, 420)
             };
             _launchButton.Click += delegate
             {
-                LaunchPortway();
+                LaunchArchbeam();
                 Close();
             };
             p.Controls.Add(_launchButton);
@@ -545,23 +545,23 @@ namespace PortwaySetup
                 string problem = Installer.ValidateInstallDir(_dirBox.Text);
                 if (problem != null)
                 {
-                    MessageBox.Show(this, problem, "Portway",
+                    MessageBox.Show(this, problem, "Archbeam",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 _opt.InstallDir = _dirBox.Text.Trim();
 
-                if (Installer.RunningPortwayProcesses().Count > 0)
+                if (Installer.RunningArchbeamProcesses().Count > 0)
                 {
                     DialogResult r = MessageBox.Show(this,
-                        "Portway is currently running. Setup needs to close it to continue.\n\nClose Portway and install?",
-                        "Portway", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                        "Archbeam is currently running. Setup needs to close it to continue.\n\nClose Archbeam and install?",
+                        "Archbeam", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (r != DialogResult.Yes) return;
-                    Installer.CloseRunningPortway();
+                    Installer.CloseRunningArchbeam();
                 }
             }
 
-            _progressTitle.Text = _opt.Uninstall ? "Uninstalling Portway…" : "Installing Portway…";
+            _progressTitle.Text = _opt.Uninstall ? "Uninstalling Archbeam…" : "Installing Archbeam…";
             _bar.Percent = 0;
             _progressStatus.Text = "Starting…";
             ShowScreen(_progress);
@@ -612,20 +612,20 @@ namespace PortwaySetup
                 ExitCode = 0;
                 if (_opt.Uninstall)
                 {
-                    _doneTitle.Text = "Portway is uninstalled";
+                    _doneTitle.Text = "Archbeam is uninstalled";
                     _doneText.Text = removeData
-                        ? "Portway and its data have been removed from this PC."
-                        : "Portway has been removed. Your projects and settings\nwere kept, in case you reinstall later.";
+                        ? "Archbeam and its data have been removed from this PC."
+                        : "Archbeam has been removed. Your projects and settings\nwere kept, in case you reinstall later.";
                     _launchButton.Visible = false;
                 }
                 else
                 {
-                    _doneTitle.Text = "Portway is installed";
+                    _doneTitle.Text = "Archbeam is installed";
                     _doneText.Text = "Installed at\n" + _opt.InstallDir;
                     _launchButton.Visible = true;
                     if (_launchCheck != null && _launchCheck.Checked)
                     {
-                        LaunchPortway();
+                        LaunchArchbeam();
                         Close();
                         return;
                     }
@@ -636,12 +636,12 @@ namespace PortwaySetup
             _worker.RunWorkerAsync();
         }
 
-        private void LaunchPortway()
+        private void LaunchArchbeam()
         {
             try
             {
                 Process.Start(new ProcessStartInfo(
-                    Path.Combine(_opt.InstallDir, "Portway.exe"))
+                    Path.Combine(_opt.InstallDir, "Archbeam.exe"))
                 {
                     WorkingDirectory = _opt.InstallDir,
                     UseShellExecute = true
@@ -649,8 +649,8 @@ namespace PortwaySetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Could not launch Portway:\n" + ex.Message,
-                    "Portway", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Could not launch Archbeam:\n" + ex.Message,
+                    "Archbeam", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

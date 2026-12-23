@@ -2,8 +2,8 @@
 
 /**
  * Build the delta-update assets for a release:
- *   Portway-<version>-manifest.json  every payload file + SHA-256
- *   Portway-<version>-delta.zip      app-code files only
+ *   Archbeam-<version>-manifest.json  every payload file + SHA-256
+ *   Archbeam-<version>-delta.zip      app-code files only
  *                                    (resources/app.asar[.unpacked/**])
  *
  * Usage: node scripts/make-delta.js <win-unpacked-dir> <version> [out-dir]
@@ -116,8 +116,8 @@ function main() {
     process.exit(1);
   }
   fs.mkdirSync(outDir, { recursive: true });
-  const manifestPath = path.join(outDir, `Portway-${version}-manifest.json`);
-  const deltaPath = path.join(outDir, `Portway-${version}-delta.zip`);
+  const manifestPath = path.join(outDir, `Archbeam-${version}-manifest.json`);
+  const deltaPath = path.join(outDir, `Archbeam-${version}-delta.zip`);
   fs.writeFileSync(manifestPath, JSON.stringify({ version, files }, null, 2) + '\n');
   fs.writeFileSync(deltaPath, buildZip(deltaEntries));
   console.log(`manifest: ${manifestPath} (${files.length} files)`);

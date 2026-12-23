@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Generate the Portway app icon at build time — no binary assets in
+ * Generate the Archbeam app icon at build time — no binary assets in
  * the repo, no image dependencies. Draws the arch logo (amber arch +
  * green live dot on the app's dark background, matching the website
  * and installer artwork) with 4x supersampling, encodes PNGs with a

@@ -4,7 +4,7 @@
  * SHA-256 helpers for verifying downloaded binaries against the
  * checksums published with their official GitHub release.
  *
- * Handles the formats Portway meets in the wild:
+ * Handles the formats Archbeam meets in the wild:
  *   - GitHub API asset digest:        "sha256:<hex>"
  *   - sha256sum output (SHA256SUMS):  "<hex>  <filename>"
  *   - cloudflared release notes:      "<filename>: <hex>"

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Named (persistent) Cloudflare tunnels for Portway.
+ * Named (persistent) Cloudflare tunnels for Archbeam.
  *
  * Quick tunnels get a random trycloudflare URL each run; named
  * tunnels give a stable hostname on the user's own domain. That needs

@@ -1,6 +1,6 @@
 'use strict';
-/* Portway renderer — vanilla JS, no framework, no remote assets. */
-const api = window.portway || {};
+/* Archbeam renderer — vanilla JS, no framework, no remote assets. */
+const api = window.archbeam || {};
 const has = (name) => typeof api[name] === 'function';
 async function call(name, ...args) {
   if (!has(name)) return undefined;
@@ -17,7 +17,7 @@ const state = {
   projects: [],
   quickTunnels: [],
   settings: {
-    theme: 'dark', tray: true, startWithWindows: false, hideNonDevPorts: true,
+    theme: 'dark', accent: '#f2a33c', tray: true, startWithWindows: false, hideNonDevPorts: true,
     hiddenApps: [], unhiddenApps: [], cloudflaredPromptDismissed: false,
     publicLinkConfirmed: false, autoInstallCloudflared: true,
     lastUpdateCheck: null, updateAvailable: null
@@ -43,8 +43,8 @@ const state = {
 };
 
 const WINGET_CMD = 'winget install --id Cloudflare.cloudflared -e';
-const GITHUB_URL = 'https://github.com/buildwithvineet/portway';
-const SITE_URL = 'https://buildwithvineet.github.io/portway';
+const GITHUB_URL = 'https://github.com/buildwithvineet/archbeam';
+const SITE_URL = 'https://buildwithvineet.github.io/archbeam';
 
 function selectedProject() {
   return state.projects.find((p) => p.id === state.selectedId) || state.projects[0] || null;
@@ -110,16 +110,58 @@ function logMatches(line) {
 function logLineHtml(line) {
   const kind = logKind(line);
   const cls = kind === 'tunnel' ? 'ln tunnel-ln' : kind === 'error' ? 'ln err' : 'ln';
-  const html = esc(line).replace(/\[(app|tunnel|portway)\]/gi, '<span class="src">[$1]</span>');
+  const html = esc(line).replace(/\[(app|tunnel|archbeam)\]/gi, '<span class="src">[$1]</span>');
   return `<div class="${cls}">${html}</div>`;
 }
 
 /* ---------- theme ---------- */
 const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+const DEFAULT_ACCENT = '#f2a33c';
+const ACCENT_PRESETS = [
+  { name: 'Amber', value: '#f2a33c' },
+  { name: 'Teal', value: '#2dd4bf' },
+  { name: 'Sky', value: '#38bdf8' },
+  { name: 'Violet', value: '#a78bfa' },
+  { name: 'Rose', value: '#fb7185' }
+];
+function validAccent(v) {
+  return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)
+    ? v.toLowerCase() : DEFAULT_ACCENT;
+}
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function mixHex(a, b, t) {
+  const A = hexRgb(a); const B = hexRgb(b);
+  const c = A.map((v, i) => Math.round(v + (B[i] - v) * t));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+function luminance(hex) {
+  const [r, g, b] = hexRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+// The accent drives the --amber* variables (the app's accent slots);
+// live-status green stays separate. Derived shades keep tinted
+// backgrounds/borders and button text readable in both themes.
+function applyAccent(resolvedTheme) {
+  const accent = validAccent(state.settings.accent);
+  const light = resolvedTheme === 'light';
+  const root = document.documentElement.style;
+  root.setProperty('--amber', accent);
+  root.setProperty('--amber2', light ? mixHex(accent, '#000000', 0.28) : mixHex(accent, '#ffffff', 0.3));
+  root.setProperty('--amber-ink', luminance(accent) > 0.32 ? '#161006' : '#ffffff');
+  root.setProperty('--amber-bg', mixHex(accent, light ? '#ffffff' : '#11161c', light ? 0.88 : 0.86));
+  root.setProperty('--amber-line', mixHex(accent, light ? '#ffffff' : '#11161c', light ? 0.55 : 0.62));
+}
 function applyTheme() {
   const t = state.settings.theme || 'dark';
   const resolved = t === 'system' ? (mq && mq.matches ? 'light' : 'dark') : t;
   document.documentElement.setAttribute('data-theme', resolved);
+  applyAccent(resolved);
 }
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
@@ -150,7 +192,7 @@ function renderTitlebar() {
     ? '<button class="btn sm danger" data-action="stop-all-tunnels" title="Close every public tunnel (projects keep running locally)">Stop all tunnels</button>'
     : '';
   $('#titlebar').innerHTML = `
-    <div class="logo"><div class="arch"></div>Portway</div>
+    <div class="logo"><div class="arch"></div>Archbeam</div>
     <div class="crumb">${crumb}</div>
     <div class="sp"></div>${right}${stopAll}
     <button class="kbd" data-action="open-palette" title="Command palette">Ctrl K</button>`;
@@ -161,7 +203,7 @@ function renderBanner() {
   if (!u || state.bannerDismissed) { el.innerHTML = ''; return; }
   const v = u.version || u.latestVersion || '';
   el.innerHTML = `<div class="banner"><span class="dot amber"></span>
-    <span>Portway ${esc(v)} is available.</span>
+    <span>Archbeam ${esc(v)} is available.</span>
     <button class="btn sm primary" data-action="banner-update">View update</button>
     <span class="sp"></span>
     <button class="x" data-action="banner-dismiss" aria-label="Dismiss">✕</button></div>`;
@@ -268,7 +310,7 @@ function emptyHtml() {
   return `<div class="empty">
     <div class="arch big"></div>
     <h1>Run it here. Share it anywhere.</h1>
-    <p>Point Portway at a project folder. It detects the stack, starts the dev server, and gives you a public link — no account, no deploy.</p>
+    <p>Point Archbeam at a project folder. It detects the stack, starts the dev server, and gives you a public link — no account, no deploy.</p>
     <div class="drop" id="drop-zone" data-action="add-project" role="button" tabindex="0">
       <div class="a">Drop a project folder here</div>
       <div class="b">or click to browse · Next.js, Vite, Django, Flask, FastAPI, static sites &amp; more</div>
@@ -578,7 +620,7 @@ function settingsHtml() {
   const v = state.version ? `v${String(state.version).replace(/^v/, '')}` : '';
   return `
   <div class="ptitle">Settings</div>
-  <div class="psub">Portway ${esc(v)} · MIT · built by Vineet Singh</div>
+  <div class="psub">Archbeam ${esc(v)} · MIT · built by Vineet Singh</div>
   <div class="setgrid">
     <div class="setnav">${tabs.map(([id, label]) =>
       `<button class="n ${state.settingsTab === id ? 'sel' : ''}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join('')}
@@ -592,7 +634,7 @@ function settingsTabHtml() {
     case 'general':
       return `<div class="setcard"><div class="ch">Behaviour</div>
         ${switchRow('Keep running in system tray', 'Closing the window keeps projects and tunnels alive.', !!s.tray, 'set-tray')}
-        ${switchRow('Start with Windows', 'Launch Portway minimised when you sign in.', !!s.startWithWindows, 'set-startup')}
+        ${switchRow('Start with Windows', 'Launch Archbeam minimised when you sign in.', !!s.startWithWindows, 'set-startup')}
       </div>`;
     case 'cloudflared': return cfSettingsHtml();
     case 'ports': {
@@ -612,16 +654,31 @@ function settingsTabHtml() {
       </div>`;
     }
     case 'appearance': {
-      const seg = (id, label) => `<button class="${(s.theme || 'dark') === id ? 'on' : ''}" data-action="set-theme" data-theme="${id}">${label}</button>`;
+      const seg = (id, label) => `<button class="${(s.theme || 'dark') === id ? 'on' : ''}" data-action="set-theme" data-theme-choice="${id}">${label}</button>`;
+      const accent = validAccent(s.accent);
+      const isPreset = ACCENT_PRESETS.some((p) => p.value === accent);
+      const swatches = ACCENT_PRESETS.map((p) =>
+        `<button class="swatch ${accent === p.value ? 'sel' : ''}" style="background:${p.value}"
+          data-action="set-accent" data-accent="${p.value}" title="${p.name}" aria-label="Accent ${p.name}"></button>`).join('');
       return `<div class="setcard"><div class="ch">Appearance</div>
         <div class="optrow"><div><div class="a">Theme</div><div class="b">Dark, light, or follow Windows.</div></div>
         <span class="sp"></span><span class="seg">${seg('dark', 'Dark')}${seg('light', 'Light')}${seg('system', 'System')}</span></div>
+        <div class="optrow"><div><div class="a">Accent</div><div class="b">Colour for buttons, highlights and the arch.</div></div>
+        <span class="sp"></span>
+        <span class="accent-row">${swatches}
+          <label class="swatch custom ${isPreset ? '' : 'sel'}" title="Custom colour" aria-label="Custom accent colour">
+            <span class="custom-dot" style="background:${accent}"></span>
+            <input type="color" id="accent-custom" value="${accent}">
+          </label>
+          <span class="accent-hex mono" id="accent-hex">${accent}</span>
+          ${accent !== DEFAULT_ACCENT ? '<button class="btn sm ghost" data-action="set-accent" data-accent="' + DEFAULT_ACCENT + '">Reset</button>' : ''}
+        </span></div>
       </div>`;
     }
     case 'updates': return updatesHtml();
     case 'about':
       return `<div class="setcard"><div class="ch">About</div>
-        <div class="optrow"><div><div class="a">Portway ${state.version ? esc('v' + String(state.version).replace(/^v/, '')) : ''}</div>
+        <div class="optrow"><div><div class="a">Archbeam ${state.version ? esc('v' + String(state.version).replace(/^v/, '')) : ''}</div>
           <div class="b">Run local projects and share them through Cloudflare Tunnels.</div></div></div>
         <div class="optrow"><div><div class="a">License</div><div class="b">MIT</div></div></div>
         <div class="optrow"><div><div class="a">Author</div><div class="b">Vineet Singh</div></div></div>
@@ -629,7 +686,7 @@ function settingsTabHtml() {
           <span class="sp"></span>
           <button class="btn sm" data-action="open-external" data-url="${GITHUB_URL}">GitHub ↗</button>
           <button class="btn sm" data-action="open-external" data-url="${SITE_URL}">Website ↗</button></div>
-        <div class="optrow"><div><div class="b">Portway is not affiliated with Cloudflare. cloudflared is a Cloudflare product; tunnels run under Cloudflare's terms.</div></div></div>
+        <div class="optrow"><div><div class="b">Archbeam is not affiliated with Cloudflare. cloudflared is a Cloudflare product; tunnels run under Cloudflare's terms.</div></div></div>
       </div>`;
     default: return '';
   }
@@ -643,7 +700,7 @@ function cfSettingsHtml() {
   } else if (st.installed) {
     statusRow = `<div class="optrow"><div>
       <div class="a"><span class="dot" style="margin-right:8px"></span>Installed and ready</div>
-      <div class="b mono">${esc(st.path || '')}${st.version ? ` · ${esc(st.version)}` : ''} · ${st.managed ? 'managed by Portway' : 'system install'}</div></div>
+      <div class="b mono">${esc(st.path || '')}${st.version ? ` · ${esc(st.version)}` : ''} · ${st.managed ? 'managed by Archbeam' : 'system install'}</div></div>
       <span class="sp"></span>
       <button class="btn sm" data-action="cf-check-update" ${cf.busy ? 'disabled' : ''}>${cf.busy === 'check' ? '<span class="spin"></span>Checking…' : 'Check for update'}</button>
       ${cf.check && cf.check.updateAvailable ? `<button class="btn sm primary" data-action="cf-update" ${cf.busy ? 'disabled' : ''}>Update to ${esc(cf.check.latestVersion || '')}</button>` : ''}
@@ -652,7 +709,7 @@ function cfSettingsHtml() {
   } else {
     statusRow = `<div class="optrow"><div>
       <div class="a"><span class="dot red" style="margin-right:8px"></span>Not installed</div>
-      <div class="b">cloudflared creates your public links. Portway can install it for you.</div></div>
+      <div class="b">cloudflared creates your public links. Archbeam can install it for you.</div></div>
       <span class="sp"></span>
       <button class="btn sm primary" data-action="cf-install" ${cf.busy ? 'disabled' : ''}>${cf.busy === 'install' ? '<span class="spin"></span>Installing…' : 'Install cloudflared'}</button>
     </div>`;
@@ -663,7 +720,7 @@ function cfSettingsHtml() {
     ${cf.error ? `<div class="err-text" style="padding:6px 0 10px">${esc(cf.error)}</div>` : ''}
     ${switchRow('Install automatically if missing', 'Download cloudflared on first launch so Share just works.', !!state.settings.autoInstallCloudflared, 'set-auto-install')}
     <div class="optrow"><div><div class="a">Install manually</div>
-      <div class="b">If the automatic install fails, run this in a terminal, then restart Portway.</div></div></div>
+      <div class="b">If the automatic install fails, run this in a terminal, then restart Archbeam.</div></div></div>
     <div class="codebox" style="margin-bottom:12px"><span>${WINGET_CMD}</span><span class="sp"></span>
       <button class="btn sm" data-action="copy" data-text="${WINGET_CMD}">Copy</button></div>
   </div>`;
@@ -677,11 +734,11 @@ function updatesHtml() {
   if (u.error) body += `<div class="err-text" style="padding:6px 0 10px">${esc(u.error)}</div>`;
   if (r && !r.updateAvailable && !u.checking) {
     body += `<div class="optrow"><div><div class="a"><span class="dot" style="margin-right:8px"></span>You're up to date</div>
-      <div class="b">Portway ${esc(r.currentVersion || state.version || '')} is the latest version.</div></div></div>`;
+      <div class="b">Archbeam ${esc(r.currentVersion || state.version || '')} is the latest version.</div></div></div>`;
   }
   if (r && r.updateAvailable) {
-    body += `<div class="optrow"><div><div class="a">Portway ${esc(r.latestVersion || '')} is available</div>
-      <div class="b">You're on ${esc(r.currentVersion || state.version || '')}.${u.downloaded ? ' Portway will close, update silently and reopen.' : ''}</div></div>
+    body += `<div class="optrow"><div><div class="a">Archbeam ${esc(r.latestVersion || '')} is available</div>
+      <div class="b">You're on ${esc(r.currentVersion || state.version || '')}.${u.downloaded ? ' Archbeam will close, update silently and reopen.' : ''}</div></div>
       <span class="sp"></span>
       ${u.downloaded
         ? `<button class="btn sm primary" data-action="update-install" ${u.installing ? 'disabled' : ''}>${u.installing ? '<span class="spin"></span>Updating…' : 'Restart to update'}</button>`
@@ -863,7 +920,7 @@ function configureHtml() {
       ${c.error ? `<div class="err-text" style="margin-top:14px">${esc(c.error)}</div>` : ''}
     </div>
     <div class="mf">
-      ${isEdit ? '<button class="btn ghost" data-action="cfg-remove-project" style="color:var(--red)">Remove from Portway</button>' : '<span class="note">Saved per project · stored locally</span>'}
+      ${isEdit ? '<button class="btn ghost" data-action="cfg-remove-project" style="color:var(--red)">Remove from Archbeam</button>' : '<span class="note">Saved per project · stored locally</span>'}
       <span class="sp"></span>
       <button class="btn ghost" data-action="close-modal">Cancel</button>
       ${isEdit
@@ -1336,7 +1393,8 @@ const actions = {
   'set-startup': async () => { await saveSettings({ startWithWindows: !state.settings.startWithWindows }); renderMain(); },
   'set-hide-nondev': async () => { await saveSettings({ hideNonDevPorts: !state.settings.hideNonDevPorts }); renderMain(); },
   'set-auto-install': async () => { await saveSettings({ autoInstallCloudflared: !state.settings.autoInstallCloudflared }); renderMain(); },
-  'set-theme': async (el) => { await saveSettings({ theme: el.dataset.theme }); renderMain(); },
+  'set-theme': async (el) => { await saveSettings({ theme: el.dataset.themeChoice }); renderMain(); },
+  'set-accent': async (el) => { await saveSettings({ accent: validAccent(el.dataset.accent) }); renderMain(); },
   'settings-unhide': async (el) => {
     const key = el.dataset.key;
     try { await call('setPortVisibility', key, false); } catch (e) { /* still update settings */ }
@@ -1472,7 +1530,7 @@ const actions = {
     closeModal();
     state.selectedId = null;
     await refreshProjects();
-    toast('Removed from Portway');
+    toast('Removed from Archbeam');
   },
   'named-login': async () => {
     readConfigureDom();
@@ -1528,7 +1586,7 @@ const actions = {
     const links = {
       whatsapp: `https://wa.me/?text=${text}`,
       telegram: `https://t.me/share/url?url=${url}&text=${encodeURIComponent(s.title)}`,
-      email: `mailto:?subject=${encodeURIComponent(`Portway: ${s.title}`)}&body=${text}`
+      email: `mailto:?subject=${encodeURIComponent(`Archbeam: ${s.title}`)}&body=${text}`
     };
     call('openExternal', links[el.dataset.via]).catch((e) => toast(errMsg(e)));
   },
@@ -1634,6 +1692,14 @@ document.addEventListener('input', (ev) => {
         const a = $('.pw-alert'); if (a) a.remove();
       }
     }
+  } else if (id === 'accent-custom') {
+    // Live preview while picking; saved on change (picker close).
+    state.settings.accent = validAccent(ev.target.value);
+    applyTheme();
+    const hex = $('#accent-hex');
+    if (hex) hex.textContent = state.settings.accent;
+    const dot = $('.custom-dot');
+    if (dot) dot.style.background = state.settings.accent;
   } else if (id === 'share-pw') {
     if (state.share) state.share.password = ev.target.value;
   } else if (id === 'palette-input') {
@@ -1645,6 +1711,12 @@ document.addEventListener('input', (ev) => {
     const input = $('#palette-input');
     input.focus();
     input.setSelectionRange(pos, pos);
+  }
+});
+document.addEventListener('change', async (ev) => {
+  if (ev.target.id === 'accent-custom') {
+    await saveSettings({ accent: validAccent(ev.target.value) });
+    renderMain();
   }
 });
 document.addEventListener('keydown', (ev) => {

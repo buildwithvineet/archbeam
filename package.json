@@ -1,7 +1,7 @@
 {
-  "name": "portway",
-  "version": "1.1.3",
-  "description": "Portway \u2014 run local projects and share them instantly: quick tunnels, password-protected links, or your own domain.",
+  "name": "archbeam",
+  "version": "1.2.0",
+  "description": "Archbeam \u2014 run local projects and share them instantly: quick tunnels, password-protected links, or your own domain.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -20,12 +20,12 @@
     "port-forwarding"
   ],
   "author": {
-    "name": "Portway"
+    "name": "Archbeam"
   },
   "license": "MIT",
   "build": {
-    "appId": "com.portway.tunnelmanager",
-    "productName": "Portway",
+    "appId": "com.archbeam.app",
+    "productName": "Archbeam",
     "directories": {
       "output": "dist"
     },
@@ -43,14 +43,14 @@
         }
       ],
       "icon": "build/icon.ico",
-      "executableName": "Portway",
+      "executableName": "Archbeam",
       "signAndEditExecutable": true,
-      "legalTrademarks": "Portway"
+      "legalTrademarks": "Archbeam"
     },
     "portable": {
-      "artifactName": "Portway.exe"
+      "artifactName": "Archbeam.exe"
     },
-    "copyright": "Copyright \u00a9 2026 Portway",
+    "copyright": "Copyright \u00a9 2026 Archbeam",
     "electronLanguages": [
       "en-US"
     ]
@@ -59,13 +59,13 @@
     "electron": "^40.0.0",
     "electron-builder": "^26.18.0"
   },
-  "homepage": "https://github.com/buildwithvineet/portway#readme",
+  "homepage": "https://github.com/buildwithvineet/archbeam#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/buildwithvineet/portway.git"
+    "url": "git+https://github.com/buildwithvineet/archbeam.git"
   },
   "bugs": {
-    "url": "https://github.com/buildwithvineet/portway/issues"
+    "url": "https://github.com/buildwithvineet/archbeam/issues"
   },
   "dependencies": {
     "qrcode": "^1.5.4"

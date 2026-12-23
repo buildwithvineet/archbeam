@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * cloudflared binary management for Portway: resolve which binary to
+ * cloudflared binary management for Archbeam: resolve which binary to
  * use (managed copy in <userData>/bin first), report its version,
  * check GitHub for a newer release, and install/update the managed
  * copy safely (download to temp, SHA-256 verify against the official
@@ -19,7 +19,7 @@ const { normalizeSha256, parseSha256Sums, findChecksum, verifyFile } = require('
 
 const ASSET_NAME = 'cloudflared-windows-amd64.exe';
 
-const USER_AGENT = 'Portway';
+const USER_AGENT = 'Archbeam';
 const LATEST_RELEASE_API =
   'https://api' + '.github.com/repos/cloudflare/cloudflared/releases/latest';
 const DOWNLOAD_URL =
@@ -324,7 +324,7 @@ async function installOrUpdate(userDataDir, onProgress, options) {
     if (!asset.expectedSha256) {
       throw new Error(
         'Could not find a published SHA-256 checksum for ' + ASSET_NAME +
-        ' in the official cloudflared release, so Portway will not download it. ' +
+        ' in the official cloudflared release, so Archbeam will not download it. ' +
         'Install cloudflared manually (winget install --id Cloudflare.cloudflared).'
       );
     }

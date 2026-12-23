@@ -25,8 +25,8 @@ const http = require('http');
 const net = require('net');
 const crypto = require('crypto');
 
-const COOKIE_NAME = 'portway_auth';
-const LOGIN_PATH = '/__portway_login';
+const COOKIE_NAME = 'archbeam_auth';
+const LOGIN_PATH = '/__archbeam_login';
 
 /** Wrong guesses allowed before a lockout kicks in. */
 const LOCKOUT_THRESHOLD = 5;
@@ -191,7 +191,7 @@ function loginPage(next, error, waitSeconds, lockedUntil) {
     '<!DOCTYPE html>\n' +
     '<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>Password required — Portway</title>' +
+    '<title>Password required — Archbeam</title>' +
     '<style>' +
     '*{box-sizing:border-box}' +
     'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;' +
@@ -212,7 +212,7 @@ function loginPage(next, error, waitSeconds, lockedUntil) {
     'input[type=password]:disabled{opacity:.55}' +
     '</style></head><body>' +
     '<main class="card">' +
-    '<h1><span class="accent">Portway</span> — password required</h1>' +
+    '<h1><span class="accent">Archbeam</span> — password required</h1>' +
     '<p>This shared preview is password protected. Enter the password to continue.</p>' +
     errorHtml +
     lockHtml +
@@ -323,7 +323,7 @@ async function createPasswordProxy(options = {}) {
   // and dies with the proxy instance.
   const secret = crypto.randomBytes(32);
   const authToken = passwordEnabled
-    ? crypto.createHmac('sha256', secret).update('portway-auth:' + password).digest('hex')
+    ? crypto.createHmac('sha256', secret).update('archbeam-auth:' + password).digest('hex')
     : null;
 
   let requestCount = 0;
@@ -421,7 +421,7 @@ async function createPasswordProxy(options = {}) {
     requestCount++;
     const headers = filterHeaders(req.headers);
     headers.host = targetHost + ':' + targetPort;
-    // Don't leak Portway's own credentials to the dev server.
+    // Don't leak Archbeam's own credentials to the dev server.
     if (method === 'basic') delete headers.authorization;
     if (headers.cookie) {
       const kept = String(headers.cookie)
@@ -529,7 +529,7 @@ async function createPasswordProxy(options = {}) {
     }
     res.writeHead(401, {
       'Content-Type': 'application/json; charset=utf-8',
-      'WWW-Authenticate': 'Basic realm="Portway"',
+      'WWW-Authenticate': 'Basic realm="Archbeam"',
       'Cache-Control': 'no-store'
     });
     res.end(JSON.stringify({
@@ -568,7 +568,7 @@ async function createPasswordProxy(options = {}) {
     if (!method) {
       socket.write(
         'HTTP/1.1 401 Unauthorized\r\n' +
-          'WWW-Authenticate: Basic realm="Portway"\r\n' +
+          'WWW-Authenticate: Basic realm="Archbeam"\r\n' +
           'Connection: close\r\n\r\n'
       );
       socket.destroy();
@@ -576,7 +576,7 @@ async function createPasswordProxy(options = {}) {
     }
     requestCount++;
     const upstream = net.connect(Number(targetPort), targetHost, () => {
-      // Rebuild the request, swapping Host and dropping Portway creds.
+      // Rebuild the request, swapping Host and dropping Archbeam creds.
       const lines = [req.method + ' ' + req.url + ' HTTP/' + req.httpVersion];
       for (let i = 0; i < req.rawHeaders.length; i += 2) {
         const name = req.rawHeaders[i];

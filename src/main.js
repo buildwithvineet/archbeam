@@ -30,6 +30,7 @@ let pendingDeltaUpdate = null; // {version, stageDir, files, deletions, installD
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
+  accent: '#f2a33c',
   tray: true,
   startWithWindows: false,
   hideNonDevPorts: true,
@@ -46,6 +47,37 @@ let settings = { ...DEFAULT_SETTINGS };
 function userDataDir() { return app.getPath('userData'); }
 function projectsFile() { return path.join(userDataDir(), 'projects.json'); }
 function settingsFile() { return path.join(userDataDir(), 'settings.json'); }
+
+// One-time migration from the app's previous name: if this install's
+// userData has no settings/projects yet but the old folder (sibling
+// "Portway") does, copy them over — plus the managed cloudflared in
+// bin/ — so an update keeps everything. The old folder is left in
+// place; nothing is deleted.
+const LEGACY_APP_NAME = 'Portway';
+function migrateLegacyUserData() {
+  try {
+    const dir = userDataDir();
+    if (path.basename(dir) === LEGACY_APP_NAME) return;
+    const legacyDir = path.join(path.dirname(dir), LEGACY_APP_NAME);
+    if (!fs.existsSync(legacyDir)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of ['settings.json', 'projects.json']) {
+      const from = path.join(legacyDir, name);
+      const to = path.join(dir, name);
+      if (!fs.existsSync(to) && fs.existsSync(from)) fs.copyFileSync(from, to);
+    }
+    const legacyBin = path.join(legacyDir, 'bin');
+    const bin = path.join(dir, 'bin');
+    if (fs.existsSync(legacyBin)) {
+      fs.mkdirSync(bin, { recursive: true });
+      for (const name of fs.readdirSync(legacyBin)) {
+        const from = path.join(legacyBin, name);
+        const to = path.join(bin, name);
+        if (!fs.existsSync(to) && fs.statSync(from).isFile()) fs.copyFileSync(from, to);
+      }
+    }
+  } catch { /* migration is best-effort; a fresh start still works */ }
+}
 
 function loadSettings() {
   try {
@@ -582,14 +614,14 @@ function updateTrayMenu() {
   const status = tunnels || runningProjects
     ? `${tunnels} tunnel(s) · ${runningProjects} project(s) running`
     : 'Nothing running';
-  tray.setToolTip(`Portway — ${status}`);
+  tray.setToolTip(`Archbeam — ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: status, enabled: false },
     { type: 'separator' },
-    { label: 'Open Portway', click: () => showWindow() },
+    { label: 'Open Archbeam', click: () => showWindow() },
     { type: 'separator' },
     {
-      label: 'Quit Portway',
+      label: 'Quit Archbeam',
       click: async () => {
         const counts = activeCounts();
         if (counts.tunnels || counts.runningProjects) {
@@ -649,8 +681,8 @@ async function confirmClose(counts, offerTray) {
     : ['Close anyway', 'Cancel'];
   const result = await dialog.showMessageBox(mainWindow, {
     type: 'warning',
-    title: 'Close Portway?',
-    message: `Closing Portway will terminate ${parts.join(' and ')}.`,
+    title: 'Close Archbeam?',
+    message: `Closing Archbeam will terminate ${parts.join(' and ')}.`,
     detail: 'Your public link(s) will stop working immediately.',
     buttons,
     defaultId: 0,
@@ -667,7 +699,7 @@ async function confirmClose(counts, offerTray) {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1320, height: 860, minWidth: 960, minHeight: 640,
-    title: 'Portway — Local Project Runner & Cloudflare Tunnel',
+    title: 'Archbeam — Local Project Runner & Cloudflare Tunnel',
     autoHideMenuBar: true,
     backgroundColor: '#0a0d10',
     icon: appIcon(),
@@ -710,12 +742,12 @@ async function silentUpdateCheck() {
   } catch { /* offline etc. — stay silent */ }
 }
 
-app.setName('Portway');
+app.setName('Archbeam');
 if (process.platform === 'win32') {
   // Matches build.appId and the installer shortcut stamp so the
-  // taskbar groups/pins Portway under its own name and icon instead
+  // taskbar groups/pins Archbeam under its own name and icon instead
   // of "Electron".
-  app.setAppUserModelId('com.portway.tunnelmanager');
+  app.setAppUserModelId('com.archbeam.app');
 }
 
 // Single instance: a second launch focuses the existing window
@@ -731,6 +763,7 @@ if (!gotSingleInstanceLock) {
 }
 
 app.whenReady().then(() => {
+  migrateLegacyUserData();
   loadSettings();
   loadProjects();
   try {
@@ -871,7 +904,7 @@ ipcMain.handle('projects:export-logs', async (_event, id) => {
   const rt = getRuntime(id);
   const result = await dialog.showSaveDialog(mainWindow, {
     title: 'Export logs',
-    defaultPath: `${project ? project.name : 'portway'}-logs.txt`,
+    defaultPath: `${project ? project.name : 'archbeam'}-logs.txt`,
     filters: [{ name: 'Text', extensions: ['txt', 'log'] }]
   });
   if (result.canceled || !result.filePath) return null;
@@ -931,7 +964,12 @@ ipcMain.handle('app:qr', async (_event, url) => {
 ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:save', (_event, partial) => {
   if (partial && typeof partial === 'object') {
-    settings = { ...settings, ...partial };
+    const clean = { ...partial };
+    if ('accent' in clean &&
+        !(typeof clean.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(clean.accent))) {
+      clean.accent = DEFAULT_SETTINGS.accent;
+    }
+    settings = { ...settings, ...clean };
     saveSettings();
     try {
       app.setLoginItemSettings({ openAtLogin: Boolean(settings.startWithWindows), openAsHidden: true });
@@ -999,7 +1037,7 @@ function sendUpdateProgress(p) {
   }
 }
 
-// Installed (non-portable) layout: Portway.exe + Uninstall.exe +
+// Installed (non-portable) layout: Archbeam.exe + Uninstall.exe +
 // resources/app.asar side by side, and not the portable self-extract.
 function installedLayout() {
   if (process.env.PORTABLE_EXECUTABLE_DIR) return null;
@@ -1021,7 +1059,7 @@ function verifyOptionsFor(asset, result) {
 function requireChecksumSource(asset, result) {
   const opts = verifyOptionsFor(asset, result);
   if (!opts.expectedSha256 && !opts.checksumsUrl) {
-    throw new Error('The latest release has no published SHA-256 checksums, so Portway will not download the update automatically. Download it from the GitHub release page instead.');
+    throw new Error('The latest release has no published SHA-256 checksums, so Archbeam will not download the update automatically. Download it from the GitHub release page instead.');
   }
   return opts;
 }
@@ -1146,7 +1184,7 @@ ipcMain.handle('update:verify', async () => {
     file: null,
     version: latest.latestVersion,
     message: available
-      ? `No update downloaded yet. Portway v${latest.latestVersion} publishes SHA-256 checksums — downloads are verified automatically, and you can re-check here after downloading.`
+      ? `No update downloaded yet. Archbeam v${latest.latestVersion} publishes SHA-256 checksums — downloads are verified automatically, and you can re-check here after downloading.`
       : 'No update downloaded yet, and the latest release does not publish SHA-256 checksums to verify against.'
   };
 });
@@ -1155,7 +1193,7 @@ function updateResultPath() {
   return path.join(userDataDir(), 'update-result.json');
 }
 
-// After a silent update the helper/installer relaunches Portway and
+// After a silent update the helper/installer relaunches Archbeam and
 // leaves a result file; surface failures instead of failing silently.
 function reportPendingUpdateResult() {
   let result = null;
@@ -1166,8 +1204,8 @@ function reportPendingUpdateResult() {
   if (!result || result.ok) return;
   dialog.showMessageBox(mainWindow, {
     type: 'warning',
-    title: 'Portway update did not finish',
-    message: `The update to Portway ${result.version || ''} could not be applied, so your previous version was kept.`,
+    title: 'Archbeam update did not finish',
+    message: `The update to Archbeam ${result.version || ''} could not be applied, so your previous version was kept.`,
     detail: result.error ? String(result.error) : 'Please try updating again from Settings → Updates.',
     buttons: ['OK'],
     noLink: true
@@ -1182,9 +1220,9 @@ async function confirmUpdateRestart() {
   if (counts.runningProjects) parts.push(`${counts.runningProjects} running project${counts.runningProjects === 1 ? '' : 's'}`);
   const result = await dialog.showMessageBox(mainWindow, {
     type: 'warning',
-    title: 'Restart Portway to update?',
-    message: `Updating will close Portway and terminate ${parts.join(' and ')}.`,
-    detail: 'Portway will reopen automatically when the update is installed.',
+    title: 'Restart Archbeam to update?',
+    message: `Updating will close Archbeam and terminate ${parts.join(' and ')}.`,
+    detail: 'Archbeam will reopen automatically when the update is installed.',
     buttons: ['Update and restart', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
@@ -1256,7 +1294,7 @@ ipcMain.handle('update:install', async () => {
       checksumsUrl: downloadedUpdateInfo.checksumsUrl || undefined
     });
     if (!result.ok) {
-      throw new Error('The downloaded update no longer matches the official release checksum, so Portway will not install it. Please download it again.');
+      throw new Error('The downloaded update no longer matches the official release checksum, so Archbeam will not install it. Please download it again.');
     }
   }
   const layout = installedLayout();

@@ -1,12 +1,12 @@
 'use strict';
 
 /**
- * Portway self-update checks against GitHub releases.
+ * Archbeam self-update checks against GitHub releases.
  *
- * checkForUpdate() looks at the latest release of the Portway repo
+ * checkForUpdate() looks at the latest release of the Archbeam repo
  * and reports whether it is newer than the running version, along
- * with the installer asset to download (Portway-Setup-<version>.exe
- * preferred, portable Portway.exe as fallback). downloadUpdate() fetches
+ * with the installer asset to download (Archbeam-Setup-<version>.exe
+ * preferred, portable Archbeam.exe as fallback). downloadUpdate() fetches
  * that asset (following redirects, with progress) via a .download
  * temp file renamed into place, so a half-finished download never
  * looks like a complete installer. Downloads are SHA-256 verified
@@ -27,7 +27,7 @@ const {
   verifyFile
 } = require('./checksum');
 
-const USER_AGENT = 'Portway';
+const USER_AGENT = 'Archbeam';
 const GITHUB_API = 'https://api' + '.github.com';
 
 /**
@@ -90,21 +90,21 @@ function httpsGetJson(url) {
           if (res.statusCode !== 200) {
             reject(new Error(
               'GitHub API request failed (HTTP ' + res.statusCode +
-              ') checking for Portway updates'
+              ') checking for Archbeam updates'
             ));
             return;
           }
           try {
             resolve(JSON.parse(body));
           } catch {
-            reject(new Error('Could not parse GitHub API response checking for Portway updates'));
+            reject(new Error('Could not parse GitHub API response checking for Archbeam updates'));
           }
         });
       }
     );
-    req.on('timeout', () => req.destroy(new Error('Timed out checking for Portway updates')));
+    req.on('timeout', () => req.destroy(new Error('Timed out checking for Archbeam updates')));
     req.on('error', (err) =>
-      reject(new Error('Could not check for Portway updates: ' + err.message)));
+      reject(new Error('Could not check for Archbeam updates: ' + err.message)));
   });
 }
 
@@ -179,14 +179,14 @@ async function verifyDownloadedUpdate(filePath, options) {
 
 /**
  * Pick the asset an update should download: the installer
- * (Portway-Setup-<version>.exe) when the release has one, else the
- * portable Portway.exe, else any .exe.
+ * (Archbeam-Setup-<version>.exe) when the release has one, else the
+ * portable Archbeam.exe, else any .exe.
  */
 function pickUpdateAsset(assets) {
   const list = Array.isArray(assets) ? assets : [];
   return (
-    list.find((a) => a && /^Portway-Setup-.*\.exe$/i.test(a.name || '')) ||
-    list.find((a) => a && a.name === 'Portway.exe') ||
+    list.find((a) => a && /^Archbeam-Setup-.*\.exe$/i.test(a.name || '')) ||
+    list.find((a) => a && a.name === 'Archbeam.exe') ||
     list.find((a) => a && /\.exe$/i.test(a.name || '')) ||
     null
   );
@@ -202,20 +202,20 @@ function pickUpdateAsset(assets) {
  *   checksums:{name:string,url:string}|null}>}
  */
 async function checkForUpdate(currentVersion, repo) {
-  const slug = repo || 'buildwithvineet/portway';
+  const slug = repo || 'buildwithvineet/archbeam';
   const release = await httpsGetJson(
     GITHUB_API + '/repos/' + slug + '/releases/latest'
   );
   const latestVersion = String(release.tag_name || '').replace(/^v/i, '') || null;
   if (!latestVersion) {
-    throw new Error('GitHub API response did not include a Portway version');
+    throw new Error('GitHub API response did not include a Archbeam version');
   }
 
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const chosen = pickUpdateAsset(assets);
   const sumsAsset = assets.find((a) => a && a.name === 'SHA256SUMS.txt') || null;
-  const manifestAsset = assets.find((a) => a && /^Portway-.*-manifest\.json$/i.test(a.name || '')) || null;
-  const deltaAsset = assets.find((a) => a && /^Portway-.*-delta\.zip$/i.test(a.name || '')) || null;
+  const manifestAsset = assets.find((a) => a && /^Archbeam-.*-manifest\.json$/i.test(a.name || '')) || null;
+  const deltaAsset = assets.find((a) => a && /^Archbeam-.*-delta\.zip$/i.test(a.name || '')) || null;
   const describe = (a) => a ? {
     name: a.name, url: a.browser_download_url,
     size: a.size || null, digest: normalizeSha256(a.digest)
