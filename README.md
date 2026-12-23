@@ -22,9 +22,11 @@ it on your own domain.
 
 Grab the latest build from the
 [**Releases**](https://github.com/buildwithvineet/portway/releases) page.
-The current release is **v1.1.1** — local-only panel state, sensitive-file
+The current release is **v1.1.2** — small delta updates that install
+silently and restart the app, a single-window guarantee, and a leaner
+download, on top of v1.1.1's local-only panel state, sensitive-file
 blocking, password lockout, stop-all-tunnels, SHA-256 verified downloads,
-and a proper Windows name/icon, on top of the v1.1.0 dark UI, one-click
+and a proper Windows name/icon, and the v1.1.0 dark UI, one-click
 cloudflared install, password-protected links, own-domain tunnels, QR
 sharing, and in-app update checks.
 
@@ -102,7 +104,10 @@ That uses a Cloudflare *named tunnel*:
 ### Updates
 
 Portway checks GitHub Releases for new versions and offers the update
-inside the app. Downloaded updates (and cloudflared itself) are SHA-256
+inside the app. Installed copies download only the changed app files
+(a few MB) when possible, then close, update silently and reopen;
+portable builds and runtime changes use the full installer. Downloaded
+updates (and cloudflared itself) are SHA-256
 verified against the checksums published with the official release before
 they run; Settings → Updates also has a **Verify download** button to
 re-check a downloaded file. You can always download the latest build

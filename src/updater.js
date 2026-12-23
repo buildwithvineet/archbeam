@@ -214,6 +214,12 @@ async function checkForUpdate(currentVersion, repo) {
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const chosen = pickUpdateAsset(assets);
   const sumsAsset = assets.find((a) => a && a.name === 'SHA256SUMS.txt') || null;
+  const manifestAsset = assets.find((a) => a && /^Portway-.*-manifest\.json$/i.test(a.name || '')) || null;
+  const deltaAsset = assets.find((a) => a && /^Portway-.*-delta\.zip$/i.test(a.name || '')) || null;
+  const describe = (a) => a ? {
+    name: a.name, url: a.browser_download_url,
+    size: a.size || null, digest: normalizeSha256(a.digest)
+  } : null;
 
   return {
     currentVersion,
@@ -232,7 +238,9 @@ async function checkForUpdate(currentVersion, repo) {
       : null,
     checksums: sumsAsset
       ? { name: sumsAsset.name, url: sumsAsset.browser_download_url }
-      : null
+      : null,
+    manifest: describe(manifestAsset),
+    delta: describe(deltaAsset)
   };
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "portway",
-  "version": "1.1.1",
-  "description": "Run local projects and share them instantly \u2014 quick tunnels, password-protected links, or your own domain. Windows desktop app built with Electron.",
+  "version": "1.1.2",
+  "description": "Portway \u2014 run local projects and share them instantly: quick tunnels, password-protected links, or your own domain.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -19,7 +19,9 @@
     "dev-tools",
     "port-forwarding"
   ],
-  "author": "Vineet Singh",
+  "author": {
+    "name": "Portway"
+  },
   "license": "MIT",
   "build": {
     "appId": "com.portway.tunnelmanager",
@@ -42,11 +44,16 @@
       ],
       "icon": "build/icon.ico",
       "executableName": "Portway",
-      "signAndEditExecutable": true
+      "signAndEditExecutable": true,
+      "legalTrademarks": "Portway"
     },
     "portable": {
       "artifactName": "Portway.exe"
-    }
+    },
+    "copyright": "Copyright \u00a9 2026 Portway",
+    "electronLanguages": [
+      "en-US"
+    ]
   },
   "devDependencies": {
     "electron": "^40.0.0",

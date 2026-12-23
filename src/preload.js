@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld('portway', {
   // App updates
   checkAppUpdate: () => ipcRenderer.invoke('update:check'),
   downloadAppUpdate: () => ipcRenderer.invoke('update:download'),
-  openDownloadedUpdate: () => ipcRenderer.invoke('update:open'),
+  installAppUpdate: () => ipcRenderer.invoke('update:install'),
   verifyDownloadedUpdate: () => ipcRenderer.invoke('update:verify'),
 
   // Named tunnels (own domain)

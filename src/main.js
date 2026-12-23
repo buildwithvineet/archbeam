@@ -8,6 +8,7 @@ const cloudflared = require('./cloudflared');
 const { createPasswordProxy, generatePassword } = require('./passwordProxy');
 const namedTunnel = require('./namedTunnel');
 const updater = require('./updater');
+const deltaUpdate = require('./deltaUpdate');
 
 let QRCode = null;
 try { QRCode = require('qrcode'); } catch { QRCode = null; }
@@ -25,6 +26,7 @@ const quickTunnels = new Map();
 const intentionalStops = new Set();
 let downloadedUpdatePath = null;
 let downloadedUpdateInfo = null; // {path, assetName, version, checksumsUrl, expectedSha256}
+let pendingDeltaUpdate = null; // {version, stageDir, files, deletions, installDir}
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
@@ -697,10 +699,24 @@ async function silentUpdateCheck() {
   } catch { /* offline etc. — stay silent */ }
 }
 
+app.setName('Portway');
 if (process.platform === 'win32') {
-  // Matches build.appId so the taskbar groups/pins Portway under its
-  // own name and icon instead of "Electron".
+  // Matches build.appId and the installer shortcut stamp so the
+  // taskbar groups/pins Portway under its own name and icon instead
+  // of "Electron".
   app.setAppUserModelId('com.portway.tunnelmanager');
+}
+
+// Single instance: a second launch focuses the existing window
+// (restoring it from tray/minimised) instead of opening another one,
+// so two windows can never fight over projects/tunnels.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    showWindow();
+  });
 }
 
 app.whenReady().then(() => {
@@ -711,6 +727,7 @@ app.whenReady().then(() => {
   } catch { /* non-Windows */ }
   createWindow();
   ensureTray();
+  reportPendingUpdateResult();
   setTimeout(silentUpdateCheck, 4000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -964,23 +981,108 @@ ipcMain.handle('update:check', async () => {
   saveSettings();
   return result;
 });
+
+function sendUpdateProgress(p) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:progress', p);
+  }
+}
+
+// Installed (non-portable) layout: Portway.exe + Uninstall.exe +
+// resources/app.asar side by side, and not the portable self-extract.
+function installedLayout() {
+  if (process.env.PORTABLE_EXECUTABLE_DIR) return null;
+  const installDir = path.dirname(process.execPath);
+  const asar = path.join(installDir, 'resources', 'app.asar');
+  const uninstaller = path.join(installDir, 'Uninstall.exe');
+  if (!app.isPackaged || !fs.existsSync(asar) || !fs.existsSync(uninstaller)) return null;
+  return { installDir };
+}
+
+function verifyOptionsFor(asset, result) {
+  return {
+    assetName: asset.name,
+    expectedSha256: asset.digest || undefined,
+    checksumsUrl: result.checksums ? result.checksums.url : undefined
+  };
+}
+
+function requireChecksumSource(asset, result) {
+  const opts = verifyOptionsFor(asset, result);
+  if (!opts.expectedSha256 && !opts.checksumsUrl) {
+    throw new Error('The latest release has no published SHA-256 checksums, so Portway will not download the update automatically. Download it from the GitHub release page instead.');
+  }
+  return opts;
+}
+
+/**
+ * Try the delta path: verified manifest -> hash installed payload ->
+ * plan -> verified delta zip -> staged, hash-checked files.
+ * Returns a pendingDeltaUpdate, or null when delta is not possible
+ * (caller falls back to the full installer). Throws only on
+ * verification failures, which must not silently fall back.
+ */
+async function tryStageDeltaUpdate(result) {
+  const layout = installedLayout();
+  if (!layout || !result.manifest || !result.delta) return null;
+
+  const stageRoot = path.join(userDataDir(), 'update-stage');
+  const manifestPath = path.join(stageRoot, result.manifest.name);
+  await updater.downloadUpdate(
+    result.manifest.url, manifestPath, null,
+    requireChecksumSource(result.manifest, result));
+  const manifest = deltaUpdate.parseManifest(
+    await fs.promises.readFile(manifestPath, 'utf8'));
+  if (manifest.version && manifest.version !== result.latestVersion) return null;
+
+  const installed = await deltaUpdate.hashInstalledFiles(layout.installDir, manifest);
+  const plan = deltaUpdate.planDelta(manifest, installed);
+  if (!plan.eligible) return null;
+
+  const deltaZipPath = path.join(stageRoot, result.delta.name);
+  const downloaded = await updater.downloadUpdate(
+    result.delta.url, deltaZipPath, sendUpdateProgress,
+    requireChecksumSource(result.delta, result));
+  const stageDir = path.join(stageRoot, 'files-' + result.latestVersion);
+  await deltaUpdate.stageDeltaFiles(deltaZipPath, plan, stageDir);
+  return {
+    version: result.latestVersion,
+    stageDir,
+    installDir: layout.installDir,
+    files: plan.changed.map((f) => ({ path: f.path, sha256: f.sha256 })),
+    deletions: plan.deletions,
+    downloadSize: downloaded.size
+  };
+}
+
 ipcMain.handle('update:download', async () => {
   const result = await updater.checkForUpdate(app.getVersion());
   if (!result.updateAvailable || !result.asset) throw new Error('No update available to download.');
-  const dest = path.join(app.getPath('downloads'), result.asset.name);
-  const verifyOptions = {
-    assetName: result.asset.name,
-    expectedSha256: result.asset.digest || undefined,
-    checksumsUrl: result.checksums ? result.checksums.url : undefined
-  };
-  if (!verifyOptions.expectedSha256 && !verifyOptions.checksumsUrl) {
-    throw new Error('The latest release has no published SHA-256 checksums, so Portway will not download the update automatically. Download it from the GitHub release page instead.');
-  }
-  const downloaded = await updater.downloadUpdate(result.asset.url, dest, (p) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('update:progress', p);
+  pendingDeltaUpdate = null;
+  downloadedUpdatePath = null;
+  downloadedUpdateInfo = null;
+
+  // Delta first: only the changed app files (a few MB) instead of
+  // the full installer, when the Electron runtime is unchanged.
+  try {
+    const staged = await tryStageDeltaUpdate(result);
+    if (staged) {
+      pendingDeltaUpdate = staged;
+      return {
+        kind: 'delta', size: staged.downloadSize,
+        version: result.latestVersion, verified: true
+      };
     }
-  }, verifyOptions);
+  } catch (err) {
+    // Verification failures are fatal; anything else (missing asset,
+    // malformed manifest) falls back to the full installer.
+    if (/SHA-256|verification/i.test(err.message)) throw err;
+  }
+
+  const dest = path.join(app.getPath('downloads'), result.asset.name);
+  const verifyOptions = requireChecksumSource(result.asset, result);
+  const downloaded = await updater.downloadUpdate(
+    result.asset.url, dest, sendUpdateProgress, verifyOptions);
   if (result.asset.size && downloaded.size !== result.asset.size) {
     await fs.promises.unlink(downloaded.path).catch(() => {});
     throw new Error(`Downloaded file size (${downloaded.size}) does not match the release asset (${result.asset.size}). Please try again.`);
@@ -995,12 +1097,19 @@ ipcMain.handle('update:download', async () => {
     sha256: downloaded.sha256
   };
   return {
-    path: downloaded.path, size: downloaded.size,
+    kind: 'full', path: downloaded.path, size: downloaded.size,
     version: result.latestVersion, verified: downloaded.verified,
     sha256: downloaded.sha256
   };
 });
+
 ipcMain.handle('update:verify', async () => {
+  if (pendingDeltaUpdate) {
+    return {
+      ok: true, found: true, file: null, version: pendingDeltaUpdate.version,
+      message: 'Verified — the update files match the official GitHub release checksums.'
+    };
+  }
   if (downloadedUpdateInfo && fs.existsSync(downloadedUpdateInfo.path)) {
     const result = await updater.verifyDownloadedUpdate(downloadedUpdateInfo.path, {
       assetName: downloadedUpdateInfo.assetName,
@@ -1018,8 +1127,6 @@ ipcMain.handle('update:verify', async () => {
           : 'No published checksum found for this download in the official release.'
     };
   }
-  // Nothing downloaded yet: report whether the latest release even
-  // publishes checksums to verify against.
   const latest = await updater.checkForUpdate(app.getVersion());
   const available = Boolean(latest.checksums || (latest.asset && latest.asset.digest));
   return {
@@ -1032,22 +1139,126 @@ ipcMain.handle('update:verify', async () => {
       : 'No update downloaded yet, and the latest release does not publish SHA-256 checksums to verify against.'
   };
 });
-ipcMain.handle('update:open', async () => {
-  if (!downloadedUpdatePath || !fs.existsSync(downloadedUpdatePath)) return false;
+
+function updateResultPath() {
+  return path.join(userDataDir(), 'update-result.json');
+}
+
+// After a silent update the helper/installer relaunches Portway and
+// leaves a result file; surface failures instead of failing silently.
+function reportPendingUpdateResult() {
+  let result = null;
+  try {
+    result = JSON.parse(fs.readFileSync(updateResultPath(), 'utf8'));
+    fs.unlinkSync(updateResultPath());
+  } catch { return; }
+  if (!result || result.ok) return;
+  dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Portway update did not finish',
+    message: `The update to Portway ${result.version || ''} could not be applied, so your previous version was kept.`,
+    detail: result.error ? String(result.error) : 'Please try updating again from Settings → Updates.',
+    buttons: ['OK'],
+    noLink: true
+  }).catch(() => {});
+}
+
+async function confirmUpdateRestart() {
+  const counts = activeCounts();
+  if (!counts.tunnels && !counts.runningProjects) return true;
+  const parts = [];
+  if (counts.tunnels) parts.push(`${counts.tunnels} active tunnel${counts.tunnels === 1 ? '' : 's'}`);
+  if (counts.runningProjects) parts.push(`${counts.runningProjects} running project${counts.runningProjects === 1 ? '' : 's'}`);
+  const result = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Restart Portway to update?',
+    message: `Updating will close Portway and terminate ${parts.join(' and ')}.`,
+    detail: 'Portway will reopen automatically when the update is installed.',
+    buttons: ['Update and restart', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  });
+  return result.response === 0;
+}
+
+async function quitForUpdate() {
+  closeConfirmed = true;
+  isQuitting = true;
+  await cleanupAllProcesses();
+  app.quit();
+}
+
+/**
+ * One-click silent update: quit, apply/install with no installer
+ * window, relaunch automatically. Delta updates run the apply
+ * helper (copied out of the install folder, run as Node via the
+ * Electron binary); full updates run Setup with /S --launch.
+ */
+ipcMain.handle('update:install', async () => {
+  if (!pendingDeltaUpdate && !downloadedUpdatePath) {
+    throw new Error('Download the update first.');
+  }
+  if (!(await confirmUpdateRestart())) return { started: false };
+
+  if (pendingDeltaUpdate) {
+    const pending = pendingDeltaUpdate;
+    const stageRoot = path.join(userDataDir(), 'update-stage');
+    await fs.promises.mkdir(stageRoot, { recursive: true });
+    // The helper must live outside the install folder (its own files
+    // are about to be replaced) and outside the asar.
+    const helperPath = path.join(stageRoot, 'deltaApply.js');
+    const checksumPath = path.join(stageRoot, 'checksum.js');
+    const deltaModulePath = path.join(stageRoot, 'deltaUpdate.js');
+    await fs.promises.copyFile(path.join(__dirname, 'deltaApply.js'), helperPath);
+    await fs.promises.copyFile(path.join(__dirname, 'checksum.js'), checksumPath);
+    await fs.promises.copyFile(path.join(__dirname, 'deltaUpdate.js'), deltaModulePath);
+    const config = {
+      installDir: pending.installDir,
+      stageDir: pending.stageDir,
+      backupDir: path.join(stageRoot, 'backup-' + pending.version),
+      resultPath: updateResultPath(),
+      relaunchExe: process.execPath,
+      waitPid: process.pid,
+      version: pending.version,
+      files: pending.files,
+      deletions: pending.deletions
+    };
+    const configPath = path.join(stageRoot, 'apply-config.json');
+    await fs.promises.writeFile(configPath, JSON.stringify(config, null, 2), 'utf8');
+    const child = spawn(process.execPath, [helperPath, configPath], {
+      detached: true,
+      stdio: 'ignore',
+      cwd: stageRoot,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    });
+    child.unref();
+    await quitForUpdate();
+    return { started: true, kind: 'delta' };
+  }
+
+  // Full installer, silent + relaunch. Re-verify right before running.
   if (downloadedUpdateInfo) {
-    // Re-verify right before running: the file could have been
-    // swapped on disk since it was downloaded.
     const result = await updater.verifyDownloadedUpdate(downloadedUpdateInfo.path, {
       assetName: downloadedUpdateInfo.assetName,
       expectedSha256: downloadedUpdateInfo.expectedSha256 || undefined,
       checksumsUrl: downloadedUpdateInfo.checksumsUrl || undefined
     });
     if (!result.ok) {
-      throw new Error('The downloaded update no longer matches the official release checksum, so Portway will not open it. Please download it again.');
+      throw new Error('The downloaded update no longer matches the official release checksum, so Portway will not install it. Please download it again.');
     }
   }
-  const err = await shell.openPath(downloadedUpdatePath);
-  return !err;
+  const layout = installedLayout();
+  const args = ['/S', '--launch'];
+  if (layout) args.push('--dir=' + layout.installDir);
+  const child = spawn(downloadedUpdatePath, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true
+  });
+  child.unref();
+  await quitForUpdate();
+  return { started: true, kind: 'full' };
 });
 
 // ---------- IPC: named tunnels ----------

@@ -13,6 +13,8 @@
 // Usage:
 //   Portway-Setup-<version>.exe              interactive install
 //   Portway-Setup-<version>.exe /S           silent install (defaults)
+//   Portway-Setup-<version>.exe /S --launch  silent install, then start
+//                                            Portway (in-app update flow)
 //   Uninstall.exe --uninstall                interactive uninstall
 //   Uninstall.exe --uninstall /S             silent uninstall
 //   --dir=<path>                             install location override
@@ -57,6 +59,7 @@ namespace PortwaySetup
         public bool Uninstall;
         public bool Silent;
         public bool CleanupSelf;
+        public bool LaunchAfterInstall;
         public string InstallDir;
     }
 
@@ -95,9 +98,19 @@ namespace PortwaySetup
                 try
                 {
                     if (opt.Uninstall)
+                    {
                         Installer.Uninstall(opt.InstallDir, false, null, CancellationToken.None);
+                    }
                     else
+                    {
+                        // Silent update: make sure the old app has exited
+                        // (it quits itself first; this is the safety net)
+                        // so payload files are not locked during the swap.
+                        Installer.CloseRunningPortway();
                         Installer.Install(opt.InstallDir, true, true, null, CancellationToken.None);
+                        if (opt.LaunchAfterInstall)
+                            Installer.LaunchPortway(opt.InstallDir);
+                    }
                     return 0;
                 }
                 catch
@@ -162,6 +175,8 @@ namespace PortwaySetup
                       || s.Equals("--silent", StringComparison.OrdinalIgnoreCase)
                       || s.Equals("/silent", StringComparison.OrdinalIgnoreCase)) opt.Silent = true;
                 else if (s.Equals("--cleanup-self", StringComparison.OrdinalIgnoreCase)) opt.CleanupSelf = true;
+                else if (s.Equals("--launch", StringComparison.OrdinalIgnoreCase)
+                      || s.Equals("--relaunch", StringComparison.OrdinalIgnoreCase)) opt.LaunchAfterInstall = true;
                 else if (s.StartsWith("--dir=", StringComparison.OrdinalIgnoreCase))
                     opt.InstallDir = s.Substring(6).Trim('"');
             }
@@ -241,6 +256,16 @@ namespace PortwaySetup
                 if (p.Id != self) found.Add(p);
             }
             return found;
+        }
+
+        public static void LaunchPortway(string installDir)
+        {
+            string exePath = Path.Combine(installDir, "Portway.exe");
+            Process.Start(new ProcessStartInfo(exePath)
+            {
+                WorkingDirectory = installDir,
+                UseShellExecute = true
+            });
         }
 
         public static void CloseRunningPortway()

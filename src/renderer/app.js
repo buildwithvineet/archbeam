@@ -31,7 +31,7 @@ const state = {
   tunnelOpts: {}, // projectId -> {passwordEnabled, password, ownDomain}
   ports: { dev: [], hidden: [], showAll: false, loading: false, scanned: false, error: null },
   cf: { status: null, check: null, busy: null, progress: null, error: null },
-  update: { result: null, checking: false, downloading: false, progress: null, downloaded: false, error: null, verifyBusy: false, verifyResult: null },
+  update: { result: null, checking: false, downloading: false, progress: null, downloaded: false, installing: false, kind: null, size: null, error: null, verifyBusy: false, verifyResult: null },
   version: null,
   bannerDismissed: false,
   modal: null, // {type, ...}
@@ -640,10 +640,10 @@ function updatesHtml() {
   }
   if (r && r.updateAvailable) {
     body += `<div class="optrow"><div><div class="a">Portway ${esc(r.latestVersion || '')} is available</div>
-      <div class="b">You're on ${esc(r.currentVersion || state.version || '')}.</div></div>
+      <div class="b">You're on ${esc(r.currentVersion || state.version || '')}.${u.downloaded ? ' Portway will close, update silently and reopen.' : ''}</div></div>
       <span class="sp"></span>
       ${u.downloaded
-        ? '<button class="btn sm primary" data-action="update-open">Open downloaded update</button>'
+        ? `<button class="btn sm primary" data-action="update-install" ${u.installing ? 'disabled' : ''}>${u.installing ? '<span class="spin"></span>Updating…' : 'Restart to update'}</button>`
         : `<button class="btn sm primary" data-action="update-download" ${u.downloading ? 'disabled' : ''}>${u.downloading ? '<span class="spin"></span>Downloading…' : 'Download update'}</button>`}
       ${r.releaseUrl ? `<button class="btn sm" data-action="open-external" data-url="${esc(r.releaseUrl)}">Release notes ↗</button>` : ''}
     </div>
@@ -1336,10 +1336,14 @@ const actions = {
     try {
       const res = await call('downloadAppUpdate');
       state.update.downloaded = true;
+      state.update.kind = res && res.kind;
+      state.update.size = res && res.size;
       state.update.verifyResult = res && res.verified
         ? { ok: true, message: 'Verified — this download matches the official GitHub release checksum.' }
         : null;
-      toast('Update downloaded and verified');
+      toast(res && res.kind === 'delta'
+        ? `Update downloaded (${Math.max(1, Math.round((res.size || 0) / 1048576))} MB) and verified`
+        : 'Update downloaded and verified');
     } catch (e) { state.update.error = errMsg(e); }
     state.update.downloading = false; state.update.progress = null;
     renderMain();
@@ -1354,8 +1358,16 @@ const actions = {
     state.update.verifyBusy = false;
     renderMain();
   },
-  'update-open': async () => {
-    try { await call('openDownloadedUpdate'); } catch (e) { toast(errMsg(e)); }
+  'update-install': async () => {
+    state.update.installing = true; state.update.error = null; renderMain();
+    try {
+      const res = await call('installAppUpdate');
+      if (res && !res.started) state.update.installing = false;
+    } catch (e) {
+      state.update.installing = false;
+      state.update.error = errMsg(e);
+    }
+    renderMain();
   },
 
   /* modals */
