@@ -53,7 +53,10 @@
     "copyright": "Copyright \u00a9 2026 Archbeam",
     "electronLanguages": [
       "en-US"
-    ]
+    ],
+    "electronFuses": {
+      "runAsNode": true
+    }
   },
   "devDependencies": {
     "electron": "^40.0.0",
