@@ -64,8 +64,8 @@ jobs:
           if ($locales.Count -eq 0) { throw 'No locale files in win-unpacked - app would crash at startup.' }
           if ($locales.Count -gt 2) { throw "Locale pruning failed: $($locales.Count) locale files present." }
           node scripts/make-delta.js dist/win-unpacked $env:VERSION .
-          if (-not (Test-Path "Portway-$env:VERSION-manifest.json")) { throw 'Manifest missing.' }
-          if (-not (Test-Path "Portway-$env:VERSION-delta.zip")) { throw 'Delta zip missing.' }
+          if (-not (Test-Path "Archbeam-$env:VERSION-manifest.json")) { throw 'Manifest missing.' }
+          if (-not (Test-Path "Archbeam-$env:VERSION-delta.zip")) { throw 'Delta zip missing.' }
 
       - name: Build custom installer
         shell: pwsh
@@ -73,12 +73,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path dist/win-unpacked/Portway.exe)) {
-            throw 'dist/win-unpacked/Portway.exe missing — app build did not produce the unpacked app.'
+          if (-not (Test-Path dist/win-unpacked/Archbeam.exe)) {
+            throw 'dist/win-unpacked/Archbeam.exe missing — app build did not produce the unpacked app.'
           }
           Compress-Archive -Path dist/win-unpacked/* -DestinationPath payload.zip -Force
-          ./installer/build.ps1 -Version $env:VERSION -PayloadZip payload.zip -Output "Portway-Setup-$env:VERSION.exe"
-          $setup = Get-Item "Portway-Setup-$env:VERSION.exe"
+          ./installer/build.ps1 -Version $env:VERSION -PayloadZip payload.zip -Output "Archbeam-Setup-$env:VERSION.exe"
+          $setup = Get-Item "Archbeam-Setup-$env:VERSION.exe"
           if ($setup.Length -lt 50MB) {
             throw "Setup exe suspiciously small: $($setup.Length) bytes"
           }
@@ -90,26 +90,26 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          ZIP="Portway-$VERSION-portable.zip"
-          SETUP="Portway-Setup-$VERSION.exe"
-          MANIFEST="Portway-$VERSION-manifest.json"
-          DELTA="Portway-$VERSION-delta.zip"
+          ZIP="Archbeam-$VERSION-portable.zip"
+          SETUP="Archbeam-Setup-$VERSION.exe"
+          MANIFEST="Archbeam-$VERSION-manifest.json"
+          DELTA="Archbeam-$VERSION-delta.zip"
 
-          test -f dist/Portway.exe
+          test -f dist/Archbeam.exe
           test -d dist/win-unpacked
           test -f "$SETUP"
           test -f "$MANIFEST"
           test -f "$DELTA"
 
-          rm -rf staging "$ZIP" Portway.exe SHA256SUMS.txt
+          rm -rf staging "$ZIP" Archbeam.exe SHA256SUMS.txt
           mkdir -p staging
-          cp -r dist/win-unpacked staging/Portway
-          7z a -tzip "$ZIP" ./staging/Portway
-          cp dist/Portway.exe ./Portway.exe
+          cp -r dist/win-unpacked staging/Archbeam
+          7z a -tzip "$ZIP" ./staging/Archbeam
+          cp dist/Archbeam.exe ./Archbeam.exe
 
-          sha256sum "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" > SHA256SUMS.txt
+          sha256sum "$SETUP" Archbeam.exe "$ZIP" "$MANIFEST" "$DELTA" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          ls -lh "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt
+          ls -lh "$SETUP" Archbeam.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt
 
       - name: Create or update GitHub release
         shell: bash
@@ -119,23 +119,23 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v$VERSION"
-          ZIP="Portway-$VERSION-portable.zip"
-          SETUP="Portway-Setup-$VERSION.exe"
-          MANIFEST="Portway-$VERSION-manifest.json"
-          DELTA="Portway-$VERSION-delta.zip"
+          ZIP="Archbeam-$VERSION-portable.zip"
+          SETUP="Archbeam-Setup-$VERSION.exe"
+          MANIFEST="Archbeam-$VERSION-manifest.json"
+          DELTA="Archbeam-$VERSION-delta.zip"
 
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists — replacing its assets."
-            gh release upload "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "$SETUP" Archbeam.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt --clobber
           elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             # The tag already exists; attach the release to it.
-            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
-              --title "Portway $TAG" \
+            gh release create "$TAG" "$SETUP" Archbeam.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
+              --title "Archbeam $TAG" \
               --notes-file .github/release-notes.md
           else
             # Manual run: create the tag at the checked-out commit.
-            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
-              --title "Portway $TAG" \
+            gh release create "$TAG" "$SETUP" Archbeam.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
+              --title "Archbeam $TAG" \
               --notes-file .github/release-notes.md \
               --target "$GITHUB_SHA"
           fi
