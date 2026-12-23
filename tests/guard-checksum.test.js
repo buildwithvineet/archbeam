@@ -17,7 +17,10 @@ const crypto = require('crypto');
 
 const {
   createPasswordProxy,
-  isSensitivePath
+  isSensitivePath,
+  requireTunnelPassword,
+  formatLockWait,
+  PASSWORD_REQUIRED_MESSAGE
 } = require('../src/passwordProxy');
 const {
   normalizeSha256,
@@ -178,6 +181,11 @@ test('password lockout: 5 wrong guesses lock, escalates, success resets', async 
     for (let i = 0; i < 4; i++) {
       const res = await login('wrong');
       assert.equal(res.status, 401);
+      const left = 4 - i;
+      assert.match(res.body, new RegExp(
+        'Incorrect password\\. ' + left + ' attempt' +
+        (left === 1 ? '' : 's') + ' remaining\\.'));
+      assert.equal(proxy.getLockoutState().attemptsRemaining, left);
     }
     const fifth = await login('wrong');
     assert.equal(fifth.status, 429);
@@ -200,7 +208,8 @@ test('password lockout: 5 wrong guesses lock, escalates, success resets', async 
     const ok = await login(password);
     assert.equal(ok.status, 302);
     assert.deepEqual(proxy.getLockoutState(), {
-      failedAttempts: 0, lockLevel: 0, locked: false, waitMs: 0
+      failedAttempts: 0, lockLevel: 0, locked: false, waitMs: 0,
+      attemptsRemaining: 5, lockedUntil: 0
     });
   } finally {
     await proxy.close();
@@ -398,5 +407,99 @@ test('downloadUpdate verifies against SHA256SUMS and refuses mismatch', async ()
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ---------------- v1.1.3: password-required + live lock timer ---------------- */
+
+test('requireTunnelPassword: protection on + empty password is refused', () => {
+  for (const empty of ['', '   ', undefined, null, 42]) {
+    assert.throws(
+      () => requireTunnelPassword(true, empty),
+      (err) => err.message === PASSWORD_REQUIRED_MESSAGE &&
+        /Enter a password first/.test(err.message)
+    );
+  }
+  assert.equal(requireTunnelPassword(true, '  hunter2  '), 'hunter2');
+  assert.equal(requireTunnelPassword(false, ''), '');
+  assert.equal(requireTunnelPassword(false, 'ignored'), '');
+});
+
+test('formatLockWait: seconds under a minute, m:ss above', () => {
+  assert.equal(formatLockWait(1), '1 second');
+  assert.equal(formatLockWait(30), '30 seconds');
+  assert.equal(formatLockWait(60), '60 seconds');
+  assert.equal(formatLockWait(61), '1:01');
+  assert.equal(formatLockWait(272), '4:32');
+  assert.equal(formatLockWait(900), '15:00');
+});
+
+test('locked login page: live countdown data, disabled form, server still rejects', async () => {
+  const target = await startTarget();
+  const proxy = await createPasswordProxy({
+    targetPort: target.address().port,
+    password: 'correct-horse',
+    lockoutDurationsMs: [30000]
+  });
+  const login = (pw) => request(proxy.port, {
+    method: 'POST',
+    path: '/__portway_login',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'password=' + encodeURIComponent(pw)
+  });
+  try {
+    let fifth;
+    for (let i = 0; i < 5; i++) fifth = await login('wrong');
+    assert.equal(fifth.status, 429);
+    // Countdown is driven by the server-issued expiry timestamp.
+    const state = proxy.getLockoutState();
+    assert.equal(state.attemptsRemaining, 0);
+    assert.ok(state.lockedUntil > Date.now());
+    assert.match(fifth.body, /Try again in <span id="lock-count">30 seconds<\/span>/);
+    assert.ok(fifth.body.includes('var until=' + state.lockedUntil));
+    assert.match(fifth.body, /setInterval\(tick,250\)/);
+    // Form is disabled during the lock and re-enabled by the script.
+    assert.match(fifth.body, /id="password"[^>]* disabled/);
+    assert.match(fifth.body, /id="unlock" type="submit" disabled/);
+    assert.match(fifth.body, /input\.disabled=false/);
+    assert.equal(fifth.headers['retry-after'], '30');
+    // Client countdown cannot bypass: correct password still refused.
+    const during = await login('correct-horse');
+    assert.equal(during.status, 429);
+    // JSON callers get attempts + expiry too.
+    const json = await request(proxy.port, {
+      headers: { Accept: 'application/json' }
+    });
+    assert.equal(json.status, 429);
+    const parsed = JSON.parse(json.body);
+    assert.equal(parsed.attemptsRemaining, 0);
+    assert.equal(parsed.lockedUntil, state.lockedUntil);
+    assert.ok(parsed.retryAfterSeconds >= 29);
+  } finally {
+    await proxy.close();
+    target.close();
+  }
+});
+
+test('wrong Basic Auth reports attempts remaining', async () => {
+  const target = await startTarget();
+  const proxy = await createPasswordProxy({
+    targetPort: target.address().port,
+    password: 'correct-horse'
+  });
+  try {
+    const res = await request(proxy.port, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: 'Basic ' + Buffer.from('anyone:wrong').toString('base64')
+      }
+    });
+    assert.equal(res.status, 401);
+    const parsed = JSON.parse(res.body);
+    assert.match(parsed.error, /4 attempts remaining/);
+    assert.equal(parsed.attemptsRemaining, 4);
+  } finally {
+    await proxy.close();
+    target.close();
   }
 });

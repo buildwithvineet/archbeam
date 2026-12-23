@@ -185,7 +185,7 @@ function quickRow(q) {
   return `<div class="proj">
     <span class="dot ${q.tunnelStatus === 'connected' ? '' : q.tunnelStatus === 'connecting' ? 'amber pulse' : 'off'}"></span>
     <span class="mid">
-      <span class="nm mono" style="font-size:13px">${esc(label)}${q.passwordProtected ? '<span class="tag green">locked</span>' : ''}</span>
+      <span class="nm mono" style="font-size:14px">${esc(label)}${q.passwordProtected ? '<span class="tag green">locked</span>' : ''}</span>
       <span class="pth" style="display:block">${esc(sub)}</span>
       ${q.error ? `<span class="qt-err" style="display:block">${esc(q.error)}</span>` : ''}
     </span>
@@ -288,10 +288,44 @@ function tunnelOptsFor(p) {
       passwordEnabled: !!p.passwordEnabled,
       password: p.password || '',
       ownDomain: false,
+      passwordError: false,
+      showPassword: false,
       blockSensitiveFiles: p.blockSensitiveFiles !== false
     };
   }
   return state.tunnelOpts[p.id];
+}
+const PASSWORD_ALERT_TITLE = 'Enter a password first';
+const PASSWORD_ALERT_BODY = 'Password protection is on, but no password is set.';
+function passwordAlertHtml(opts) {
+  if (!opts.passwordError) return '';
+  return `<div class="pw-alert" role="alert"><div class="pw-alert-title">⚠ ${PASSWORD_ALERT_TITLE}</div>
+    <div>${PASSWORD_ALERT_BODY} Type a password below, or turn Password protect off.</div></div>`;
+}
+function passwordAlertModalHtml() {
+  return `<div class="modal narrow" role="alertdialog" aria-modal="true" aria-labelledby="pw-alert-heading">
+    <div class="mh"><div><h2 id="pw-alert-heading" class="pw-alert-heading">⚠ ${PASSWORD_ALERT_TITLE}</h2>
+      <div class="msub pw-alert-sub">${PASSWORD_ALERT_BODY}<br>
+      The public link was not created. Type a password, or turn Password protect off, then try again.</div></div></div>
+    <div class="mf"><span class="sp"></span>
+      <button class="btn primary" data-action="password-alert-ok" data-autofocus>Enter password</button></div>
+  </div>`;
+}
+/* Sync the password field from the DOM and block creation when
+   protection is on but the field is empty. Returns true if blocked. */
+function blockIfPasswordMissing(p) {
+  const opts = tunnelOptsFor(p);
+  const input = $('#tunnel-pw');
+  if (input) opts.password = input.value;
+  if (!opts.passwordEnabled || String(opts.password || '').trim()) {
+    opts.passwordError = false;
+    return false;
+  }
+  opts.passwordError = true;
+  renderMain();
+  state.modal = { type: 'password-alert' };
+  renderModal();
+  return true;
 }
 function tunnelTogglesHtml(p, opts, live) {
   const named = p.namedTunnel && p.namedTunnel.hostname;
@@ -300,10 +334,10 @@ function tunnelTogglesHtml(p, opts, live) {
   return `<div class="opts">
       <label class="switch${disCls}"><button class="toggle ${opts.passwordEnabled ? 'on' : ''}" data-action="tunnel-pw-toggle" aria-label="Password protect" ${dis}></button>Password protect</label>
       ${opts.passwordEnabled && !live ? `<span class="inline-field">
-        <input id="tunnel-pw" type="text" placeholder="password" value="${esc(opts.password)}" autocomplete="off">
+        <input id="tunnel-pw" type="text" placeholder="Enter a password" value="${esc(opts.password)}" autocomplete="off" class="${opts.passwordError ? 'input-error' : ''}" aria-invalid="${opts.passwordError ? 'true' : 'false'}">
         <button class="btn sm" data-action="tunnel-pw-generate">Generate</button>
       </span>` : ''}
-      <label class="switch${disCls}"><button class="toggle ${opts.ownDomain ? 'on' : ''}" data-action="tunnel-domain-toggle" aria-label="Use my own domain" ${dis}></button>Own domain${named ? ` <span class="mono" style="font-size:12px">${esc(p.namedTunnel.hostname)}</span>` : ''}</label>
+      <label class="switch${disCls}"><button class="toggle ${opts.ownDomain ? 'on' : ''}" data-action="tunnel-domain-toggle" aria-label="Use my own domain" ${dis}></button>Own domain${named ? ` <span class="mono" style="font-size:13px">${esc(p.namedTunnel.hostname)}</span>` : ''}</label>
       <label class="switch" title="Block .env, .git and private-key files from ever being served through the tunnel"><button class="toggle ${opts.blockSensitiveFiles ? 'on' : ''}" data-action="tunnel-block-toggle" aria-label="Block sensitive files"></button>Block sensitive files</label>
     </div>`;
 }
@@ -314,7 +348,7 @@ function tunnelPanelHtml(p) {
     const kind = p.tunnelKind === 'named' ? 'own domain' : 'quick tunnel · no account';
     return `<section class="tunnel live">
       <div class="tlabel"><span class="dot"></span>Public link — anyone with it can open this project
-        ${p.passwordEnabled ? '<span class="tag green">password protected</span>' : ''}
+        ${p.passwordProtected ? '<span class="tag green">password protected</span>' : ''}
         <span class="right">${kind}</span></div>
       <div class="urlrow">
         <div class="url">${prettyUrl(p.tunnelUrl)}</div><span class="sp"></span>
@@ -326,8 +360,13 @@ function tunnelPanelHtml(p) {
         <span class="sp"></span>
         ${p.tunnelKind !== 'named' ? '<button data-action="new-link">new link ↻</button>' : ''}
       </div>
+      ${p.passwordProtected ? `<div class="localrow pwrow"><span class="note">Password:</span>
+        <span class="mono pw-value">${opts.showPassword ? esc(p.password || opts.password) : '••••••••'}</span>
+        <button class="linkbtn" data-action="tunnel-pw-show" aria-label="${opts.showPassword ? 'Hide password' : 'Show password'}">${opts.showPassword ? '🙈 Hide' : '👁 Show'}</button>
+        <button class="linkbtn" data-action="copy" data-text="${esc(p.password || opts.password)}">Copy</button>
+      </div>` : ''}
       <div class="localrow"><span class="note">Local:</span>
-        <span class="mono" style="font-size:12.5px">${esc(localUrl)}</span>
+        <span class="mono" style="font-size:13.5px">${esc(localUrl)}</span>
         <button class="linkbtn" data-action="copy" data-text="${esc(localUrl)}">Copy</button>
         <button class="linkbtn" data-action="open-local">Open ↗</button>
       </div>
@@ -348,6 +387,7 @@ function tunnelPanelHtml(p) {
     return `<section class="tunnel">
       <div class="tlabel"><span class="dot off"></span>Project not running</div>
       <div class="warn">Start the project and its local link will appear here. Create a public link after that to share it.</div>
+      ${passwordAlertHtml(opts)}
       ${tunnelTogglesHtml(p, opts, false)}
       <div class="urlrow">
         <button class="btn primary" data-action="start-project">▶ Start project</button>
@@ -363,6 +403,7 @@ function tunnelPanelHtml(p) {
       <button class="btn" data-action="open-local">Open ↗</button>
     </div>
     <div class="warn">Not shared yet. Create a public link and anyone with it can open this project while the tunnel is open.</div>
+    ${passwordAlertHtml(opts)}
     ${tunnelTogglesHtml(p, opts, false)}
     ${opts.ownDomain && !named ? `<div class="warn">Set up your domain in <button class="linkbtn" data-action="configure" style="color:var(--amber2)">Configure → Own domain</button> first. Quick tunnel needs no account.</div>` : ''}
     <div class="urlrow">
@@ -677,6 +718,7 @@ function renderModal() {
   else if (m.type === 'share') inner = shareHtml();
   else if (m.type === 'cf-prompt') inner = cfPromptHtml();
   else if (m.type === 'public-confirm') inner = publicConfirmHtml();
+  else if (m.type === 'password-alert') inner = passwordAlertModalHtml();
   root.innerHTML = `<div class="scrim" data-action="scrim">${inner}</div>`;
   const focusEl = root.querySelector('[data-autofocus]') || root.querySelector('input');
   if (focusEl && m.type !== 'share') focusEl.focus();
@@ -1012,7 +1054,7 @@ function paletteActions() {
     acts.push({ label: `Configure ${p.name}`, hint: 'project', run: () => openConfigure('edit', p) });
     if (p.tunnelStatus === 'connected' && p.tunnelUrl) {
       acts.push({ label: 'Copy public link', hint: hostOf(p.tunnelUrl), run: () => copyWithFeedback(p.tunnelUrl) });
-      acts.push({ label: 'QR & share', hint: 'tunnel', run: () => openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordEnabled, password: p.password }) });
+      acts.push({ label: 'QR & share', hint: 'tunnel', run: () => openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordProtected, password: p.password }) });
       acts.push({ label: 'Close tunnel', hint: 'tunnel', run: () => closeTunnel(p) });
     } else {
       acts.push({ label: `Create public link for ${p.name}`, hint: 'tunnel', run: () => createProjectTunnel(p) });
@@ -1097,12 +1139,13 @@ async function toggleRun(p, start) {
   await refreshProjects();
 }
 function createProjectTunnel(p) {
+  if (blockIfPasswordMissing(p)) return;
   const opts = tunnelOptsFor(p);
   gatePublicLink(async () => {
     try {
       await call('createTunnel', p.id, {
         passwordEnabled: !!opts.passwordEnabled,
-        password: opts.passwordEnabled ? opts.password : undefined,
+        password: opts.passwordEnabled ? String(opts.password).trim() : undefined,
         blockSensitiveFiles: opts.blockSensitiveFiles !== false
       });
     } catch (e) { handleTunnelError(e); }
@@ -1196,7 +1239,9 @@ const actions = {
   },
   'open-local': () => { const p = selectedProject(); if (p) call('openExternal', `http://localhost:${p.port}`); },
 
-  'tunnel-pw-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.passwordEnabled = !o.passwordEnabled; renderMain(); },
+  'tunnel-pw-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.passwordEnabled = !o.passwordEnabled; o.passwordError = false; renderMain(); if (o.passwordEnabled) { const i = $('#tunnel-pw'); if (i) i.focus(); } },
+  'tunnel-pw-show': () => { const p = selectedProject(); if (!p) return; const o = tunnelOptsFor(p); o.showPassword = !o.showPassword; renderMain(); },
+  'password-alert-ok': () => { closeModal(); const i = $('#tunnel-pw'); if (i) { i.focus(); i.select(); } },
   'tunnel-domain-toggle': () => { const p = selectedProject(); const o = tunnelOptsFor(p); o.ownDomain = !o.ownDomain; renderMain(); },
   'tunnel-block-toggle': async () => {
     const p = selectedProject(); if (!p) return;
@@ -1219,7 +1264,7 @@ const actions = {
   },
   'tunnel-pw-generate': () => {
     const p = selectedProject(); const o = tunnelOptsFor(p);
-    generatePasswordInto((pw) => { o.password = pw; const i = $('#tunnel-pw'); if (i) i.value = pw; });
+    generatePasswordInto((pw) => { o.password = pw; o.passwordError = false; const i = $('#tunnel-pw'); if (i) { i.value = pw; i.classList.remove('input-error'); } const a = $('.pw-alert'); if (a) a.remove(); });
   },
   'create-tunnel': () => { const p = selectedProject(); if (p) createProjectTunnel(p); },
   'new-link': async () => {
@@ -1230,12 +1275,13 @@ const actions = {
   'close-tunnel': () => { const p = selectedProject(); if (p) closeTunnel(p); },
   'start-named': () => {
     const p = selectedProject(); if (!p) return;
+    if (blockIfPasswordMissing(p)) return;
     const opts = tunnelOptsFor(p);
     gatePublicLink(async () => {
       try {
         await call('startNamedTunnel', p.id, {
           passwordEnabled: !!opts.passwordEnabled,
-          password: opts.passwordEnabled ? opts.password : undefined,
+          password: opts.passwordEnabled ? String(opts.password).trim() : undefined,
           blockSensitiveFiles: opts.blockSensitiveFiles !== false
         });
       }
@@ -1245,7 +1291,7 @@ const actions = {
   },
   'open-share': () => {
     const p = selectedProject();
-    if (p && p.tunnelUrl) openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordEnabled, password: p.password });
+    if (p && p.tunnelUrl) openShare({ url: p.tunnelUrl, title: p.name, projectId: p.id, passwordEnabled: p.passwordProtected, password: p.password });
   },
 
   'log-filter': (el) => { state.logFilter = el.dataset.filter; renderMain(); },
@@ -1505,7 +1551,8 @@ const actions = {
     const s = state.share;
     const i = $('#share-pw');
     if (i) s.password = i.value;
-    if (!s.password) { s.error = 'Set a password first.'; renderModal(); return; }
+    s.password = String(s.password || '').trim();
+    if (!s.password) { s.error = 'Enter a password first. Password protection is on, but no password is set.'; renderModal(); const i2 = $('#share-pw'); if (i2) i2.focus(); return; }
     s.busy = true; s.error = null; renderModal();
     try {
       await call('terminateTunnel', s.projectId);
@@ -1578,7 +1625,15 @@ document.addEventListener('input', (ev) => {
     }
   } else if (id === 'tunnel-pw') {
     const p = selectedProject();
-    if (p) tunnelOptsFor(p).password = ev.target.value;
+    if (p) {
+      const o = tunnelOptsFor(p);
+      o.password = ev.target.value;
+      if (o.passwordError && ev.target.value.trim()) {
+        o.passwordError = false;
+        ev.target.classList.remove('input-error');
+        const a = $('.pw-alert'); if (a) a.remove();
+      }
+    }
   } else if (id === 'share-pw') {
     if (state.share) state.share.password = ev.target.value;
   } else if (id === 'palette-input') {

@@ -129,9 +129,63 @@ function sanitizeNext(next) {
   return next;
 }
 
-function loginPage(next, error, waitSeconds) {
+/** English alert shown when protection is on but no password is set. */
+const PASSWORD_REQUIRED_MESSAGE =
+  'Enter a password first. Password protection is on, but no password is set.';
+
+/**
+ * Backstop for tunnel creation: when password protection is requested,
+ * a non-empty password must come with the request. Never invent one
+ * silently — the user would not know what the link asks for.
+ * Returns the trimmed password, or '' when protection is off.
+ */
+function requireTunnelPassword(passwordEnabled, password) {
+  if (!passwordEnabled) return '';
+  const value = typeof password === 'string' ? password.trim() : '';
+  if (!value) throw new Error(PASSWORD_REQUIRED_MESSAGE);
+  return value;
+}
+
+/** "30 seconds" / "1 second" / "4:32" for lockout waits. */
+function formatLockWait(waitSeconds) {
+  const total = Math.max(0, Math.ceil(waitSeconds));
+  if (total > 60) {
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+  return total + ' second' + (total === 1 ? '' : 's');
+}
+
+function loginPage(next, error, waitSeconds, lockedUntil) {
+  const locked = Boolean(waitSeconds && waitSeconds > 0);
   const errorHtml = error
     ? '<p class="error" role="alert">' + escapeHtml(error) + '</p>'
+    : '';
+  const lockHtml = locked
+    ? '<p class="error" id="lock-msg" role="alert">Too many wrong attempts. ' +
+      'Try again in <span id="lock-count">' + escapeHtml(formatLockWait(waitSeconds)) +
+      '</span>.</p>'
+    : '';
+  // Live countdown: the server stays the source of truth (it rejects
+  // logins until the lock expires); this only updates the display and
+  // re-enables the form when the server-issued expiry passes.
+  const lockScript = locked
+    ? '<script>(function(){' +
+      'var until=' + Number(lockedUntil || 0) + ';' +
+      'var msg=document.getElementById("lock-msg");' +
+      'var count=document.getElementById("lock-count");' +
+      'var input=document.getElementById("password");' +
+      'var btn=document.getElementById("unlock");' +
+      'function fmt(t){if(t>60){var m=Math.floor(t/60),s=t%60;' +
+      'return m+":"+(s<10?"0":"")+s;}' +
+      'return t+" second"+(t===1?"":"s");}' +
+      'function tick(){var left=Math.ceil((until-Date.now())/1000);' +
+      'if(left<=0){if(msg)msg.remove();' +
+      'if(input){input.disabled=false;input.focus();}' +
+      'if(btn)btn.disabled=false;clearInterval(timer);return;}' +
+      'if(count)count.textContent=fmt(left);}' +
+      'var timer=setInterval(tick,250);tick();})();</script>'
     : '';
   return (
     '<!DOCTYPE html>\n' +
@@ -154,21 +208,21 @@ function loginPage(next, error, waitSeconds) {
     'button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:9px;cursor:pointer;' +
     'background:#f2a33c;color:#1a1206;font-size:15px;font-weight:650}' +
     'button:hover{background:#f7b259}' +
+    'button:disabled{background:#3a3325;color:#8d8574;cursor:not-allowed}' +
+    'input[type=password]:disabled{opacity:.55}' +
     '</style></head><body>' +
     '<main class="card">' +
     '<h1><span class="accent">Portway</span> — password required</h1>' +
     '<p>This shared preview is password protected. Enter the password to continue.</p>' +
     errorHtml +
-    (waitSeconds
-      ? '<p class="error" role="alert">Too many wrong attempts. Try again in ' +
-        waitSeconds + ' second' + (waitSeconds === 1 ? '' : 's') + '.</p>'
-      : '') +
+    lockHtml +
     '<form method="POST" action="' + LOGIN_PATH + '">' +
     '<label for="password">Password</label>' +
-    '<input id="password" name="password" type="password" autocomplete="current-password" autofocus required>' +
+    '<input id="password" name="password" type="password" autocomplete="current-password"' +
+    (locked ? ' disabled' : ' autofocus') + ' required>' +
     '<input type="hidden" name="next" value="' + escapeHtml(sanitizeNext(next)) + '">' +
-    '<button type="submit">Unlock</button>' +
-    '</form></main></body></html>'
+    '<button id="unlock" type="submit"' + (locked ? ' disabled' : '') + '>Unlock</button>' +
+    '</form></main>' + lockScript + '</body></html>'
   );
 }
 
@@ -254,6 +308,15 @@ async function createPasswordProxy(options = {}) {
     lockLevel = 0;
     lockedUntil = 0;
   }
+  function attemptsRemaining() {
+    if (lockWaitMs() > 0) return 0;
+    return Math.max(0, lockoutThreshold - failedAttempts);
+  }
+  function incorrectMessage() {
+    const left = attemptsRemaining();
+    return 'Incorrect password. ' + left + ' attempt' +
+      (left === 1 ? '' : 's') + ' remaining.';
+  }
 
   // Per-instance secret: the cookie is an HMAC of a fixed label, so it
   // proves knowledge of the password (via login) without containing it,
@@ -292,7 +355,7 @@ async function createPasswordProxy(options = {}) {
   function sendLogin(res, next, status, error) {
     const waitMs = lockWaitMs();
     const waitSeconds = waitMs > 0 ? Math.ceil(waitMs / 1000) : 0;
-    const body = loginPage(next, error, waitSeconds);
+    const body = loginPage(next, error, waitSeconds, lockedUntil);
     const headers = {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
@@ -336,7 +399,7 @@ async function createPasswordProxy(options = {}) {
       if (!safeEqual(supplied, password)) {
         registerFailure();
         if (lockWaitMs() > 0) sendLogin(res, next, 429, null);
-        else sendLogin(res, next, 401, 'Incorrect password. Please try again.');
+        else sendLogin(res, next, 401, incorrectMessage());
         return;
       }
       registerSuccess();
@@ -438,7 +501,10 @@ async function createPasswordProxy(options = {}) {
         'Cache-Control': 'no-store'
       });
       res.end(JSON.stringify({
-        error: 'Too many wrong attempts. Try again in ' + waitSeconds + ' seconds.'
+        error: 'Too many wrong attempts. Try again in ' + formatLockWait(waitSeconds) + '.',
+        attemptsRemaining: 0,
+        retryAfterSeconds: waitSeconds,
+        lockedUntil
       }));
       return;
     }
@@ -448,11 +514,17 @@ async function createPasswordProxy(options = {}) {
     }
 
     // Unauthenticated: browsers (and plain GETs) get the login page;
-    // explicit JSON API callers get a clean 401.
+    // explicit JSON API callers get a clean 401. A wrong Basic Auth
+    // password counts as a failed attempt, so say how many are left.
     const accept = String(req.headers.accept || '');
+    const triedBasic = /^Basic\s+/i.test(String(req.headers.authorization || ''));
     if ((req.method === 'GET' || req.method === 'HEAD') &&
         !accept.includes('application/json')) {
-      sendLogin(res, req.url, 200, null);
+      if (triedBasic && failedAttempts > 0) {
+        sendLogin(res, req.url, 401, incorrectMessage());
+      } else {
+        sendLogin(res, req.url, 200, null);
+      }
       return;
     }
     res.writeHead(401, {
@@ -460,7 +532,10 @@ async function createPasswordProxy(options = {}) {
       'WWW-Authenticate': 'Basic realm="Portway"',
       'Cache-Control': 'no-store'
     });
-    res.end(JSON.stringify({ error: 'Password required' }));
+    res.end(JSON.stringify({
+      error: triedBasic && failedAttempts > 0 ? incorrectMessage() : 'Password required',
+      attemptsRemaining: attemptsRemaining()
+    }));
   });
 
   server.on('connection', (socket) => {
@@ -551,7 +626,9 @@ async function createPasswordProxy(options = {}) {
       failedAttempts,
       lockLevel,
       locked: lockWaitMs() > 0,
-      waitMs: lockWaitMs()
+      waitMs: lockWaitMs(),
+      attemptsRemaining: attemptsRemaining(),
+      lockedUntil: lockWaitMs() > 0 ? lockedUntil : 0
     }),
     close: () =>
       new Promise((resolve) => {
@@ -566,6 +643,10 @@ module.exports = {
   createPasswordProxy,
   createGuardProxy: createPasswordProxy,
   isSensitivePath,
+  requireTunnelPassword,
+  formatLockWait,
+  loginPage,
+  PASSWORD_REQUIRED_MESSAGE,
   LOCKOUT_THRESHOLD,
   LOCKOUT_DURATIONS_MS
 };

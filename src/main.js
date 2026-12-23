@@ -5,7 +5,7 @@ const { spawn, exec } = require('child_process');
 const { detectProjectConfig } = require('./projectDetector');
 const portScanner = require('./portScanner');
 const cloudflared = require('./cloudflared');
-const { createPasswordProxy, generatePassword } = require('./passwordProxy');
+const { createPasswordProxy, generatePassword, requireTunnelPassword } = require('./passwordProxy');
 const namedTunnel = require('./namedTunnel');
 const updater = require('./updater');
 const deltaUpdate = require('./deltaUpdate');
@@ -300,6 +300,17 @@ async function createTunnel(projectId, options = {}) {
   const project = projects.find((p) => p.id === projectId);
   if (!project) throw new Error('Project not found');
   const kind = options.kind === 'named' ? 'named' : 'quick';
+  // Validate the password first, before touching any live tunnel:
+  // protection on + no password in the request = refuse outright.
+  // (Only fall back to the stored password when the caller did not
+  // express a choice at all; an explicitly empty field must not
+  // silently reuse an old password or invent a new one.)
+  const passwordEnabled = options.passwordEnabled !== undefined
+    ? Boolean(options.passwordEnabled) : Boolean(project.passwordEnabled);
+  const password = requireTunnelPassword(
+    passwordEnabled,
+    options.passwordEnabled !== undefined ? options.password : project.password
+  );
   const bin = await requireCloudflared();
   const rt = getRuntime(projectId);
   if (rt.tunnelStatus !== 'idle') await terminateTunnel(projectId);
@@ -310,8 +321,6 @@ async function createTunnel(projectId, options = {}) {
   });
   if (!anyRunning) await startProject(projectId);
 
-  const passwordEnabled = options.passwordEnabled !== undefined
-    ? Boolean(options.passwordEnabled) : Boolean(project.passwordEnabled);
   const blockSensitiveFiles = options.blockSensitiveFiles !== undefined
     ? Boolean(options.blockSensitiveFiles)
     : project.blockSensitiveFiles !== false;
@@ -319,15 +328,16 @@ async function createTunnel(projectId, options = {}) {
     project.blockSensitiveFiles = blockSensitiveFiles;
     saveProjects();
   }
-  let password = '';
   if (passwordEnabled) {
-    password = options.password || project.password || '';
-    if (!password) password = generatePassword();
     if (project.password !== password || project.passwordEnabled !== true) {
       project.password = password;
       project.passwordEnabled = true;
       saveProjects();
     }
+  } else if (project.passwordEnabled) {
+    // Remember the toggle is off (keep the stored password for reuse).
+    project.passwordEnabled = false;
+    saveProjects();
   }
   // The guard proxy always fronts the tunnel (even with no password
   // and blocking off) so the sensitive-files toggle can be flipped
@@ -459,6 +469,9 @@ async function terminateQuickTunnel(id) {
 async function createQuickTunnel(rawInput, options = {}) {
   const parsed = parseLocalTarget(rawInput);
   if (!parsed) throw new Error('Enter a valid port (e.g. 3000) or localhost URL (e.g. http://localhost:3000)');
+  const password = requireTunnelPassword(
+    Boolean(options.passwordEnabled), options.password
+  );
   const bin = await requireCloudflared();
   const { port } = parsed;
   let { targetUrl } = parsed;
@@ -471,9 +484,7 @@ async function createQuickTunnel(rawInput, options = {}) {
     proxy: null, password: '',
     blockSensitiveFiles: options.blockSensitiveFiles !== false
   };
-  if (options.passwordEnabled) {
-    qt.password = options.password || generatePassword();
-  }
+  qt.password = password;
   // Guard proxy always fronts quick tunnels too (see createTunnel).
   qt.proxy = await createPasswordProxy({
     targetPort: port,

@@ -22,9 +22,10 @@ it on your own domain.
 
 Grab the latest build from the
 [**Releases**](https://github.com/buildwithvineet/portway/releases) page.
-The current release is **v1.1.2** — small delta updates that install
-silently and restart the app, a single-window guarantee, and a leaner
-download, on top of v1.1.1's local-only panel state, sensitive-file
+The current release is **v1.1.3** — a minor patch release on top of
+v1.1.2's small delta updates that install silently and restart the
+app, a single-window guarantee, and a leaner download, and v1.1.1's
+local-only panel state, sensitive-file
 blocking, password lockout, stop-all-tunnels, SHA-256 verified downloads,
 and a proper Windows name/icon, and the v1.1.0 dark UI, one-click
 cloudflared install, password-protected links, own-domain tunnels, QR
