@@ -53,6 +53,20 @@ jobs:
       - name: Build portable executable
         run: npm run build
 
+      - name: Verify locale pruning and build delta update assets
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $locales = @(Get-ChildItem dist/win-unpacked/locales -File -ErrorAction SilentlyContinue)
+          Write-Host "Locale files kept: $($locales.Name -join ', ')"
+          if ($locales.Count -eq 0) { throw 'No locale files in win-unpacked - app would crash at startup.' }
+          if ($locales.Count -gt 2) { throw "Locale pruning failed: $($locales.Count) locale files present." }
+          node scripts/make-delta.js dist/win-unpacked $env:VERSION .
+          if (-not (Test-Path "Portway-$env:VERSION-manifest.json")) { throw 'Manifest missing.' }
+          if (-not (Test-Path "Portway-$env:VERSION-delta.zip")) { throw 'Delta zip missing.' }
+
       - name: Build custom installer
         shell: pwsh
         env:
@@ -78,10 +92,14 @@ jobs:
           set -euo pipefail
           ZIP="Portway-$VERSION-portable.zip"
           SETUP="Portway-Setup-$VERSION.exe"
+          MANIFEST="Portway-$VERSION-manifest.json"
+          DELTA="Portway-$VERSION-delta.zip"
 
           test -f dist/Portway.exe
           test -d dist/win-unpacked
           test -f "$SETUP"
+          test -f "$MANIFEST"
+          test -f "$DELTA"
 
           rm -rf staging "$ZIP" Portway.exe SHA256SUMS.txt
           mkdir -p staging
@@ -89,9 +107,9 @@ jobs:
           7z a -tzip "$ZIP" ./staging/Portway
           cp dist/Portway.exe ./Portway.exe
 
-          sha256sum "$SETUP" Portway.exe "$ZIP" > SHA256SUMS.txt
+          sha256sum "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          ls -lh "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt
+          ls -lh "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt
 
       - name: Create or update GitHub release
         shell: bash
@@ -103,18 +121,20 @@ jobs:
           TAG="v$VERSION"
           ZIP="Portway-$VERSION-portable.zip"
           SETUP="Portway-Setup-$VERSION.exe"
+          MANIFEST="Portway-$VERSION-manifest.json"
+          DELTA="Portway-$VERSION-delta.zip"
 
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists — replacing its assets."
-            gh release upload "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt --clobber
           elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             # The tag already exists; attach the release to it.
-            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt \
+            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
               --title "Portway $TAG" \
               --notes-file .github/release-notes.md
           else
             # Manual run: create the tag at the checked-out commit.
-            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" SHA256SUMS.txt \
+            gh release create "$TAG" "$SETUP" Portway.exe "$ZIP" "$MANIFEST" "$DELTA" SHA256SUMS.txt \
               --title "Portway $TAG" \
               --notes-file .github/release-notes.md \
               --target "$GITHUB_SHA"
