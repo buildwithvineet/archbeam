@@ -74,15 +74,33 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function httpsGetJson(url) {
+function httpsGetJson(url, redirectsLeft) {
+  if (redirectsLeft === undefined) redirectsLeft = 5;
   return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
+    let parsed;
+    try { parsed = new URL(url); } catch {
+      reject(new Error('Invalid URL: ' + url));
+      return;
+    }
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      parsed,
       {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json' },
         timeout: 15000
       },
       (res) => {
+        // GitHub answers 301 when a repo is renamed/transferred
+        // (Location: /repositories/<id>/...); follow it.
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            reject(new Error('Too many redirects checking for Archbeam updates'));
+            return;
+          }
+          resolve(httpsGetJson(new URL(res.headers.location, parsed).toString(), redirectsLeft - 1));
+          return;
+        }
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (chunk) => { body += chunk; });
@@ -362,6 +380,7 @@ function downloadToFile(url, destPath, onProgress, redirectsLeft) {
 }
 
 module.exports = {
+  httpsGetJson,
   compareSemver,
   pickUpdateAsset,
   checkForUpdate,

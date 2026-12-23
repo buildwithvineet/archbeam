@@ -1,19 +1,20 @@
-## Archbeam v1.2.0
+## Archbeam v1.2.1
 
-Archbeam is the new name for this app — same app, same features, new
-identity. If you have the previous version installed, updating will
-carry your projects and settings over and clean up the old install
-automatically.
+Small fix release: the in-app update check now follows GitHub
+redirects, so checking for updates keeps working after repository
+renames. If you are still on the previous name's build and its update
+check errors, download the installer below once manually — your
+projects and settings carry over automatically.
 
 ### Downloads
 
-- **Archbeam-Setup-1.2.0.exe** — installer (recommended). Installs Archbeam
+- **Archbeam-Setup-1.2.1.exe** — installer (recommended). Installs Archbeam
   with shortcuts and an uninstaller.
 - **Archbeam.exe** — single-file portable build. Download and run, no
   installation needed.
-- **Archbeam-1.2.0-portable.zip** — portable ZIP. Extract anywhere and run
+- **Archbeam-1.2.1-portable.zip** — portable ZIP. Extract anywhere and run
   `Archbeam.exe` inside.
-- **Archbeam-1.2.0-manifest.json / Archbeam-1.2.0-delta.zip** — used by
+- **Archbeam-1.2.1-manifest.json / Archbeam-1.2.1-delta.zip** — used by
   Archbeam's in-app delta updater; you don't need to download these.
 - **SHA256SUMS.txt** — SHA-256 checksums for verifying your downloads.
 

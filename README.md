@@ -22,7 +22,7 @@ it on your own domain.
 
 Grab the latest build from the
 [**Releases**](https://github.com/buildwithvineet/archbeam/releases) page.
-The current release is **v1.2.0**, on top of
+The current release is **v1.2.1**, on top of
 v1.1.2's small delta updates that install silently and restart the
 app, a single-window guarantee, and a leaner download, and v1.1.1's
 local-only panel state, sensitive-file
